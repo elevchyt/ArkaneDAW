@@ -22,6 +22,7 @@ export const SCALES: Record<string, ScaleDef> = {
   minor: { name: 'Natural minor', steps: [0, 2, 3, 5, 7, 8, 10] },
   harmonicMinor: { name: 'Harmonic minor', steps: [0, 2, 3, 5, 7, 8, 11] },
   melodicMinor: { name: 'Melodic minor', steps: [0, 2, 3, 5, 7, 9, 11] },
+  harmonicMajor: { name: 'Harmonic major', steps: [0, 2, 4, 5, 7, 8, 11] },
   dorian: { name: 'Dorian', steps: [0, 2, 3, 5, 7, 9, 10] },
   phrygian: { name: 'Phrygian', steps: [0, 1, 3, 5, 7, 8, 10] },
   lydian: { name: 'Lydian', steps: [0, 2, 4, 6, 7, 9, 11] },
@@ -32,7 +33,12 @@ export const SCALES: Record<string, ScaleDef> = {
   blues: { name: 'Blues', steps: [0, 3, 5, 6, 7, 10] },
   wholeTone: { name: 'Whole tone', steps: [0, 2, 4, 6, 8, 10] },
   phrygianDominant: { name: 'Phrygian dominant', steps: [0, 1, 4, 5, 7, 8, 10] },
-  hungarianMinor: { name: 'Hungarian minor', steps: [0, 2, 3, 6, 7, 8, 11] }
+  hungarianMinor: { name: 'Hungarian minor', steps: [0, 2, 3, 6, 7, 8, 11] },
+  doubleHarmonic: { name: 'Double harmonic (Byzantine)', steps: [0, 1, 4, 5, 7, 8, 11] },
+  dimWholeHalf: { name: 'Diminished (whole-half)', steps: [0, 2, 3, 5, 6, 8, 9, 11] },
+  dimHalfWhole: { name: 'Diminished (half-whole)', steps: [0, 1, 3, 4, 6, 7, 9, 10] },
+  japaneseIn: { name: 'Japanese (In)', steps: [0, 1, 5, 7, 8] },
+  hirajoshi: { name: 'Hirajoshi', steps: [0, 2, 3, 7, 8] }
 }
 
 export function inScale(key: number, root: number, scale: string): boolean {
@@ -46,14 +52,20 @@ export const CHORDS: Record<string, { name: string; iv: number[] }> = {
   minor: { name: 'Minor', iv: [0, 3, 7] },
   dim: { name: 'Diminished', iv: [0, 3, 6] },
   aug: { name: 'Augmented', iv: [0, 4, 8] },
+  maj6: { name: 'Major 6th', iv: [0, 4, 7, 9] },
+  min6: { name: 'Minor 6th', iv: [0, 3, 7, 9] },
   sus2: { name: 'Sus2', iv: [0, 2, 7] },
   sus4: { name: 'Sus4', iv: [0, 5, 7] },
   power: { name: 'Power (5)', iv: [0, 7, 12] },
   maj7: { name: 'Major 7th', iv: [0, 4, 7, 11] },
   min7: { name: 'Minor 7th', iv: [0, 3, 7, 10] },
   dom7: { name: 'Dominant 7th', iv: [0, 4, 7, 10] },
+  minMaj7: { name: 'Minor-major 7th', iv: [0, 3, 7, 11] },
+  sus4dom7: { name: '7sus4', iv: [0, 5, 7, 10] },
+  dim7: { name: 'Diminished 7th', iv: [0, 3, 6, 9] },
   m7b5: { name: 'Half-diminished', iv: [0, 3, 6, 10] },
   add9: { name: 'Add9', iv: [0, 4, 7, 14] },
+  dom9: { name: 'Dominant 9th', iv: [0, 4, 7, 10, 14] },
   min9: { name: 'Minor 9th', iv: [0, 3, 7, 10, 14] },
   maj9: { name: 'Major 9th', iv: [0, 4, 7, 11, 14] },
   octave: { name: 'Octave', iv: [0, 12] }

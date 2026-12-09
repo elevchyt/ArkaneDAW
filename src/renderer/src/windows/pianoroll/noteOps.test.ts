@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultNote } from '@/store/factory'
 import type { Note } from '@/store/types'
 import { chop, duplicate, glue, legato, notesInRange, nudge, quantizeStarts, sliceNote, sortNotes, span, transpose } from './noteOps'
-import { formatTime, inScale, noteName, parseTime } from './music'
+import { CHORDS, SCALES, formatTime, inScale, noteName, parseTime } from './music'
 
 const n = (id: string, pos: number, len: number, key = 60): Note => defaultNote({ id, pos, len, key })
 let seq = 0
@@ -97,6 +97,29 @@ describe('music helpers', () => {
     expect(inScale(63, 0, 'major')).toBe(false)
     expect(inScale(63, 0, 'none')).toBe(true)
     expect(inScale(57, 9, 'minor')).toBe(true) // A in A minor
+  })
+  it('scale membership: added scales', () => {
+    // D double harmonic: D Eb F# G A Bb C#
+    for (const k of [62, 63, 66, 67, 69, 70, 73]) expect(inScale(k, 2, 'doubleHarmonic')).toBe(true)
+    for (const k of [64, 65, 68, 71, 72]) expect(inScale(k, 2, 'doubleHarmonic')).toBe(false)
+    // C half-whole diminished: C Db Eb E F# G A Bb, no D / F / Ab / B
+    expect([60, 61, 63, 64, 66, 67, 69, 70].every((k) => inScale(k, 0, 'dimHalfWhole'))).toBe(true)
+    expect([62, 65, 68, 71].some((k) => inScale(k, 0, 'dimHalfWhole'))).toBe(false)
+    // whole-half and half-whole together cover all 12 notes
+    for (let k = 60; k < 72; k++) expect(inScale(k, 0, 'dimWholeHalf') || inScale(k, 0, 'dimHalfWhole')).toBe(true)
+    // A Hirajoshi: A B C E F
+    expect([57, 59, 60, 64, 65].every((k) => inScale(k, 9, 'hirajoshi'))).toBe(true)
+    expect(inScale(62, 9, 'hirajoshi')).toBe(false)
+  })
+  it('scale and chord tables are well formed', () => {
+    for (const s of Object.values(SCALES)) {
+      expect(s.steps).toEqual([...new Set(s.steps)].sort((a, b) => a - b))
+      expect(s.steps.every((x) => x >= 0 && x < 12)).toBe(true)
+      if (s.steps.length) expect(s.steps[0]).toBe(0)
+    }
+    for (const c of Object.values(CHORDS)) expect(c.iv[0]).toBe(0)
+    expect(CHORDS.dim7.iv).toEqual([0, 3, 6, 9])
+    expect(CHORDS.dom9.iv).toEqual([0, 4, 7, 10, 14])
   })
   it('formats and parses B:S:T', () => {
     expect(formatTime(0, [4, 4])).toBe('1:01:00')
