@@ -131,8 +131,8 @@ export function MainMenu() {
       <MenubarMenu>
         <MenubarTrigger className={trig}>PATTERNS</MenubarTrigger>
         <MenubarContent>
-          <Item label="Find first empty" shortcut="F4" onSelect={commands.nextEmptyPattern} />
-          <Item label="New pattern" onSelect={commands.addPattern} />
+          <Item label="Find first empty" shortcut="Ctrl+F4" onSelect={commands.nextEmptyPattern} />
+          <Item label="New pattern" shortcut="F4" onSelect={commands.addPattern} />
           <Item label="Clone" onSelect={commands.clonePattern} />
           <Item label="Delete..." onSelect={commands.deletePattern} />
         </MenubarContent>
