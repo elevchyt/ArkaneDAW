@@ -1,0 +1,149 @@
+import Image from 'next/image'
+import { Suspense } from 'react'
+import { DownloadButtons, PersonalDownloadButtons } from '@/components/downloads'
+import { getLatestRelease, RELEASES_URL, REPO_URL } from '@/lib/release'
+import screenshot from '@/public/screenshot.png'
+
+const FEATURES = [
+  { title: 'Pattern workflow', body: <>Sketch beats in the channel rack, write melodies in the piano roll, arrange patterns and audio in the playlist.</> },
+  { title: 'Plugin hosting', body: <>Load your VST3, VST2 and CLAP instruments and effects alongside the built-in ones.</> },
+  { title: 'Record audio & MIDI', body: <>Track vocals and guitars or play parts in from a MIDI keyboard.</> },
+  {
+    title: 'Scriptable projects',
+    body: <>Projects (<code>.arkane</code>) are plain JSON, so scripts and coding agents can write them. The app reloads on change.</>,
+  },
+]
+
+const INSTRUMENTS: [string, string][] = [
+  ['Piano', 'Grands, uprights, felt, electric pianos, lo-fi and ambient patches'],
+  ['Mosaic', 'Layered workstation: piano, EPs, organ, FM, strings, brass, choir, synths'],
+  ['Polygon', '90s digital ROMpler: glassy pads, slap bass, choirs, orchestra hits'],
+  ['Hexa', '6-operator FM synth with all 32 algorithms, loads DX7 .syx cartridges'],
+  ['Atmos', 'Wavetable, granular and air layers with shimmer reverb and freeze'],
+  ['Guitar', 'Modelled acoustic, nylon and electric guitars with strums, slides and amp'],
+  ['Bassline', '303 acid, 808/sub, reese, wobble, FM and modelled finger/slap/upright'],
+  ['Chiptune', '8-bit NES / Game Boy channels, arpeggiator, retro drum kits and SFX'],
+  ['Classic Drum Machines', 'Synthesized 808, 909, 606, CR-78, Linn, DMX, 707 and more'],
+  ['Studio Drums', 'Sampled acoustic kits with a 21-genre groove library'],
+  ['Concerto', 'Strings, harpsichord, organ, choir, woodwinds, brass, harp and timpani'],
+  ['Sampler · Triple Osc', 'Play any audio file across the keys; a simple three-oscillator synth'],
+]
+
+const EFFECTS = [
+  'Parametric EQ', 'Compressor', 'Multiband Compressor', 'Limiter', 'Gate', 'Transient', 'Reverb', 'Delay', 'Chorus',
+  'Phaser', 'Flanger', 'Tremolo', 'Distortion', 'Saturation', 'Filter', 'Bitcrusher', 'Stereo', 'VocalTune', 'Kabee amp',
+]
+
+function TitleBar({ title }: { title: string }) {
+  return (
+    <div className="titlebar">
+      <span className="caret">▾</span>
+      {title}
+      <span className="btns" aria-hidden="true">– ▢ ✕</span>
+    </div>
+  )
+}
+
+export default async function Page({ searchParams }: PageProps<'/'>) {
+  const release = await getLatestRelease()
+
+  return (
+    <>
+      <header className="toolbar bevel">
+        <a className="brand" href="#">
+          <Image src="/logo.svg" alt="" width={28} height={28} unoptimized />
+          ArkaneDAW
+        </a>
+        <nav className="menu">
+          <a href="#features">Features</a>
+          <a href="#instruments">Instruments</a>
+          <a href={RELEASES_URL}>Releases</a>
+          <a href={REPO_URL}>GitHub</a>
+        </nav>
+        <span className="spacer" />
+        <a className="lcd inset" href={release.notesUrl} title="Latest release">
+          <span className="led" />
+          <b>{release.version ? `v${release.version}` : 'latest'}</b>
+          <small>latest</small>
+        </a>
+      </header>
+
+      <main>
+        <div className="hero">
+          <span className="tag">
+            <span className="led" />
+            Free &amp; open source · MIT
+          </span>
+          <h1>
+            Make music on <em>Linux</em>, pattern by pattern.
+          </h1>
+          <p className="lede">
+            ArkaneDAW is a pattern-based digital audio workstation with a channel rack, piano roll, playlist and mixer, its own
+            family of instruments and effects, VST3 / VST2 / CLAP hosting, and audio and MIDI recording.
+          </p>
+          <Suspense fallback={<DownloadButtons release={release} os="other" />}>
+            <PersonalDownloadButtons release={release} searchParams={searchParams} />
+          </Suspense>
+        </div>
+
+        <div className="window">
+          <div className="frame">
+            <TitleBar title="ArkaneDAW — Soul Session" />
+            <Image
+              src={screenshot}
+              alt="ArkaneDAW with the playlist, channel rack, piano roll and mixer open"
+              sizes="(max-width: 1180px) 100vw, 1132px"
+              placeholder="blur"
+              preload
+            />
+          </div>
+        </div>
+
+        <section id="features">
+          <h2>Features</h2>
+          <p className="h2-sub">Everything you need to finish a track.</p>
+          <div className="features">
+            {FEATURES.map((f) => (
+              <div className="feature" key={f.title}>
+                <h3>
+                  <span className="led" />
+                  {f.title}
+                </h3>
+                <p>{f.body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section id="instruments">
+          <h2>Built in</h2>
+          <p className="h2-sub">13 instruments and 19 effects, ready on first launch.</p>
+          <div className="rack">
+            <TitleBar title="Channel rack" />
+            <ul className="rows">
+              {INSTRUMENTS.map(([name, desc]) => (
+                <li className="row" key={name}>
+                  <span className="led" />
+                  <span className="name">{name}</span>
+                  <span className="desc">{desc}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <ul className="fx">
+            {EFFECTS.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </section>
+      </main>
+
+      <footer>
+        <span>ArkaneDAW · MIT License</span>
+        <a href={REPO_URL}>Source on GitHub</a>
+        <a href={RELEASES_URL}>All releases</a>
+        {release.checksumsUrl && <a href={release.checksumsUrl}>SHA256SUMS</a>}
+      </footer>
+    </>
+  )
+}
