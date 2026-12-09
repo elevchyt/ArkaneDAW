@@ -9,6 +9,7 @@ import { commands } from './commands'
 import { dispatchWindowKey } from './keys'
 import { recordLiveNote } from '@/audio/recording'
 import { host } from '@/platform'
+import { recentFiles } from '@/store/io'
 import { TOOL_KEYS as PLAYLIST_TOOL_KEYS } from '@/windows/playlist/keys'
 import { stepZoom, zoomKey } from './zoom'
 
@@ -165,6 +166,12 @@ export function useGlobalShortcuts(): void {
         case e.altKey && e.code === 'F8':
           commands.toggleBrowser()
           break
+        case e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code): {
+          // FILE › Open recent: Alt+1 … Alt+9
+          const r = recentFiles()[Number(e.code.slice(5)) - 1]
+          if (r) commands.openRecent(r)
+          break
+        }
         case e.code === 'F4':
           addPattern()
           break
