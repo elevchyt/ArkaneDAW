@@ -32,7 +32,7 @@ export interface MdiWindowProps {
 
 /** FL Studio style child window: slim title bar, options arrow, min/max/close on the right. */
 export function MdiWindow({ win, bounds, children, titleExtra, menu, resizable = true, minW = 240, minH = 120, accent }: MdiWindowProps) {
-  const { focusWindow, updateWindow, closeWindow } = useUI.getState()
+  const { focusWindow, updateWindow, closeWindow, setHint } = useUI.getState()
   const focused = useUI((s) => s.focused === win.id)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -120,13 +120,13 @@ export function MdiWindow({ win, bounds, children, titleExtra, menu, resizable =
         {menu}
         <span className="truncate font-medium">{win.title}</span>
         <div className="flex min-w-0 flex-1 items-center gap-1">{titleExtra}</div>
-        <button className="grid h-[18px] w-[18px] place-items-center rounded-sm hover:bg-white/10" onClick={() => updateWindow(win.id, { minimized: true })} title="Minimize">
+        <button className="grid h-[18px] w-[18px] place-items-center rounded-sm hover:bg-white/10" onClick={() => updateWindow(win.id, { minimized: true })} title="Minimize" onMouseEnter={() => setHint('Minimize')}>
           <Minus size={11} />
         </button>
-        <button className="grid h-[18px] w-[18px] place-items-center rounded-sm hover:bg-white/10" onClick={() => updateWindow(win.id, { maximized: !win.maximized })} title={win.maximized ? 'Restore' : 'Maximize'}>
+        <button className="grid h-[18px] w-[18px] place-items-center rounded-sm hover:bg-white/10" onClick={() => updateWindow(win.id, { maximized: !win.maximized })} title={win.maximized ? 'Restore' : 'Maximize'} onMouseEnter={() => setHint(win.maximized ? 'Restore' : 'Maximize')}>
           {win.maximized ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
         </button>
-        <button className="grid h-[18px] w-[18px] place-items-center rounded-sm hover:bg-[#c8463f]" onClick={() => closeWindow(win.id)} title="Close">
+        <button className="grid h-[18px] w-[18px] place-items-center rounded-sm hover:bg-[#c8463f]" onClick={() => closeWindow(win.id)} title="Close" onMouseEnter={() => setHint('Close')}>
           <X size={12} />
         </button>
       </div>

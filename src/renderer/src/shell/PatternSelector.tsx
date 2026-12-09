@@ -18,6 +18,8 @@ export function PatternSelector() {
   const splitKey = useProject((s) => (pat ? patternChannels(s.project, pat.id).map((c) => c.name).join('\u0000') : ''))
   const splitChans = splitKey ? splitKey.split('\u0000') : []
   const canSplit = splitChans.length > 1
+  const setHint = useUI((s) => s.setHint)
+  const splitTitle = canSplit ? 'Split by channel: one pattern per channel' : 'Split by channel (needs notes on 2+ channels)'
   const commitRename = () => {
     const name = renaming?.trim()
     if (pat && name && name !== pat.name) renamePattern(pat.id, name)
@@ -29,6 +31,7 @@ export function PatternSelector() {
         <DropdownMenuTrigger
           className="flex h-[17px] w-[130px] items-center gap-1 rounded-l-[3px] border border-[#20272a] bg-fl-well px-1.5 text-left text-[11px] fl-inset"
           title="Pattern selector (numpad +/-)"
+          onMouseEnter={() => setHint('Pattern selector (numpad +/-)')}
           onWheel={(e) => {
             const i = patterns.findIndex((p) => p.id === pat?.id)
             const n = patterns[Math.min(patterns.length - 1, Math.max(0, i + Math.sign(e.deltaY)))]
@@ -51,20 +54,22 @@ export function PatternSelector() {
         </DropdownMenuContent>
       </DropdownMenu>
       <button
-        className="grid h-[17px] w-[18px] place-items-center border border-[#20272a] bg-[#46525a] fl-bevel hover:bg-[#53616a] disabled:opacity-40 disabled:hover:bg-[#46525a]"
-        title={canSplit ? 'Split by channel: one pattern per channel' : 'Split by channel (needs notes on 2+ channels)'}
-        disabled={!canSplit}
-        onClick={() => setSplitting(true)}
+        className="grid h-[17px] w-[18px] place-items-center border border-[#20272a] bg-[#46525a] fl-bevel hover:bg-[#53616a] aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-[#46525a]"
+        title={splitTitle}
+        onMouseEnter={() => setHint(splitTitle)}
+        // aria-disabled, not disabled: a disabled button gets no hover events, so the hint bar couldn't say why
+        aria-disabled={!canSplit}
+        onClick={() => canSplit && setSplitting(true)}
       >
         <Split size={10} />
       </button>
-      <button className="grid h-[17px] w-[18px] place-items-center border border-[#20272a] bg-[#46525a] fl-bevel hover:bg-[#53616a]" title="Rename pattern" onClick={() => pat && setRenaming(pat.name)}>
+      <button className="grid h-[17px] w-[18px] place-items-center border border-[#20272a] bg-[#46525a] fl-bevel hover:bg-[#53616a]" title="Rename pattern" onMouseEnter={() => setHint('Rename pattern')} onClick={() => pat && setRenaming(pat.name)}>
         <Pencil size={10} />
       </button>
-      <button className="grid h-[17px] w-[18px] place-items-center border border-[#20272a] bg-[#46525a] fl-bevel hover:bg-[#53616a]" title="Add pattern (F4)" onClick={() => addPattern()}>
+      <button className="grid h-[17px] w-[18px] place-items-center border border-[#20272a] bg-[#46525a] fl-bevel hover:bg-[#53616a]" title="Add pattern (F4)" onMouseEnter={() => setHint('Add pattern (F4)')} onClick={() => addPattern()}>
         <Plus size={11} />
       </button>
-      <button className="grid h-[17px] w-[18px] place-items-center rounded-r-[3px] border border-[#20272a] bg-[#46525a] fl-bevel hover:bg-[#8a3b37]" title="Delete pattern" onClick={() => setConfirm(true)}>
+      <button className="grid h-[17px] w-[18px] place-items-center rounded-r-[3px] border border-[#20272a] bg-[#46525a] fl-bevel hover:bg-[#8a3b37]" title="Delete pattern" onMouseEnter={() => setHint('Delete pattern')} onClick={() => setConfirm(true)}>
         <Trash2 size={10} />
       </button>
       <Dialog open={renaming !== null} onOpenChange={(o) => !o && setRenaming(null)}>
