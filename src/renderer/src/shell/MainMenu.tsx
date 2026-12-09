@@ -7,6 +7,7 @@ import { guardPack, openSoundLibraries } from '@/packs/guard'
 import { PackBadge } from '@/packs/PackBadge'
 import { PackDialogHost } from '@/packs/PackDialog'
 import { recentFiles } from '@/store/io'
+import { host } from '@/platform'
 import { useAutosave } from '@/store/autosave'
 import {
   Menubar,
@@ -37,6 +38,9 @@ function Item({ label, shortcut, onSelect, disabled }: { label: string; shortcut
   )
 }
 
+/** File name of a recent project path: the host's own path rules (Windows backslashes too), or either separator in the browser build. */
+const fileName = (p: string): string => (host ? host.path.basename(p) : p.split(/[\\/]/).pop()) || p
+
 export function MainMenu() {
   const past = useProject((s) => s.past)
   const future = useProject((s) => s.future)
@@ -59,7 +63,7 @@ export function MainMenu() {
             <MenubarSubContent>
               {recent.length === 0 && <MenubarLabel>No recent files</MenubarLabel>}
               {recent.map((r, i) => (
-                <Item key={r} label={r.split('/').pop() ?? r} shortcut={i < 9 ? `Alt+${i + 1}` : undefined} onSelect={() => commands.openRecent(r)} />
+                <Item key={r} label={fileName(r)} shortcut={i < 9 ? `Alt+${i + 1}` : undefined} onSelect={() => commands.openRecent(r)} />
               ))}
             </MenubarSubContent>
           </MenubarSub>
