@@ -86,10 +86,10 @@ function TransportButtons() {
   const mode = useTransport((s) => s.mode)
   return (
     <div className="flex items-center gap-1">
-      <Btn title="Play / pause (Space)" active={playing} color={mode === 'pattern' ? 'var(--fl-orange)' : 'var(--fl-green)'} onClick={() => transport.togglePause()} className="h-[34px] w-[34px]">
+      <Btn title="Play / pause (Ctrl+Space; Space plays / stops)" active={playing} color={mode === 'pattern' ? 'var(--fl-orange)' : 'var(--fl-green)'} onClick={() => transport.togglePause()} className="h-[34px] w-[34px]">
         {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
       </Btn>
-      <Btn title="Stop" onClick={() => transport.stop()} className="h-[34px] w-[34px]">
+      <Btn title="Stop (Space while playing)" onClick={() => transport.stop()} className="h-[34px] w-[34px]">
         <Square size={13} fill="currentColor" />
       </Btn>
       <RecordButton />
