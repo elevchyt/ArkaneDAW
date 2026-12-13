@@ -41,6 +41,14 @@ ul { margin: 0; padding: 0; list-style: none; }
 }
 .menu a:hover { background: var(--bar-hi); color: var(--bright); }
 .spacer { flex: 1; }
+.kofi {
+  display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 3px; background: var(--title);
+  font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; color: var(--bright);
+  transition: background 0.12s, color 0.12s;
+}
+.kofi svg { width: 16px; height: 16px; flex: none; color: var(--orange); }
+.kofi:hover { background: var(--orange); color: #1b1f22; }
+.kofi:hover svg { color: #1b1f22; }
 .lcd {
   display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 3px; background: var(--well);
   font-family: var(--mono); color: var(--bright); text-decoration: none;
@@ -113,6 +121,9 @@ footer a:hover { color: var(--orange); }
 
 @media (max-width: 720px) {
   .menu { display: none; }
+  .toolbar { gap: 10px; padding: 0 14px; }
+  .kofi { padding: 0 9px; }
+  .kofi span { display: none; }
   .hero { padding-top: 48px; }
   .dl { min-width: 0; }
   .row { grid-template-columns: 14px 1fr; }

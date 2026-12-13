@@ -1,8 +1,11 @@
 import Image from 'next/image'
 import { Suspense } from 'react'
 import { DownloadButtons, PersonalDownloadButtons } from '@/components/downloads'
+import { CupIcon } from '@/components/icons'
 import { getLatestRelease, RELEASES_URL, REPO_URL } from '@/lib/release'
 import screenshot from '@/public/screenshot.png'
+
+const KOFI_URL = 'https://ko-fi.com/lefterisdev'
 
 const FEATURES = [
   { title: 'Pattern workflow', body: <>Sketch beats in the channel rack, write melodies in the piano roll, arrange patterns and audio in the playlist.</> },
@@ -61,6 +64,10 @@ export default async function Page({ searchParams }: PageProps<'/'>) {
           <a href={REPO_URL}>GitHub</a>
         </nav>
         <span className="spacer" />
+        <a className="kofi bevel" href={KOFI_URL} target="_blank" rel="noopener noreferrer" title="Support ArkaneDAW on Ko-fi">
+          <CupIcon />
+          <span>Support</span>
+        </a>
         <a className="lcd inset" href={release.notesUrl} title="Latest release">
           <span className="led" />
           <b>{release.version ? `v${release.version}` : 'latest'}</b>

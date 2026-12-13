@@ -15,3 +15,19 @@ export function PlatformIcon({ id }: { id: PlatformId }) {
     </svg>
   )
 }
+
+/** Coffee cup for the Ko-fi support link. */
+export function CupIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M4 8h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v2M12 3v2"
+      />
+    </svg>
+  )
+}
