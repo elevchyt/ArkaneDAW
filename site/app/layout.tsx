@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(
     process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000',
   ),
-  title: 'ArkaneDAW — a Linux-first, pattern-based DAW',
+  title: 'ArkaneDAW — a free, pattern-based DAW',
   description,
   openGraph: { title: 'ArkaneDAW', description, url: '/', siteName: 'ArkaneDAW', type: 'website' },
   twitter: { card: 'summary_large_image', title: 'ArkaneDAW', description },

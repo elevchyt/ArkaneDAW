@@ -82,7 +82,7 @@ export default async function Page({ searchParams }: PageProps<'/'>) {
             Free &amp; open source · MIT
           </span>
           <h1>
-            Make music on <em>Linux</em>, pattern by pattern.
+            Your whole <em>studio</em>, free and open source.
           </h1>
           <p className="lede">
             ArkaneDAW is a pattern-based digital audio workstation with a channel rack, piano roll, playlist and mixer, its own
