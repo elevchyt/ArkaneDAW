@@ -27,6 +27,7 @@ import { chopClip } from './ops'
 import { uid } from '@/store/factory'
 import { getPl, setSelection } from './state'
 import { openPatternEditor } from './open'
+import { openClipExport } from '@/windows/export/open'
 
 type Pt = { clientX: number; clientY: number }
 
@@ -53,6 +54,7 @@ export function openClipMenu(e: Pt, clip: Clip): void {
       ]
     },
     { label: 'Select source clips', hint: 'Shift+C', onSelect: () => selectBySource([clip]) },
+    { label: 'Export clip...', disabled: clip.kind === 'automation', onSelect: () => openClipExport(clip.id) },
     { separator: true },
     { label: clip.muted ? 'Unmute' : 'Mute', checked: clip.muted, onSelect: () => setClipsMuted(new Set([clip.id]), 'toggle', clip.muted ? 'Unmute clip' : 'Mute clip') },
     { label: 'Delete', onSelect: () => deleteClips(new Set([clip.id]), 'Delete clip') }

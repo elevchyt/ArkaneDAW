@@ -20,7 +20,15 @@ export function openExportWizard(format?: ExportFormat): void {
   ensureMounted()
   const s = useExportWizard.getState()
   if (s.open && !format) return
-  useExportWizard.setState({ open: true, preset: format ?? null, session: s.session + 1 })
+  useExportWizard.setState({ open: true, preset: format ?? null, clipId: null, session: s.session + 1 })
+}
+
+/** Playlist clip menu › Export clip...: render just that clip (e.g. a chopped piece of a sample). */
+export function openClipExport(clipId: string): void {
+  ensureMounted()
+  const s = useExportWizard.getState()
+  if (s.open) return
+  useExportWizard.setState({ open: true, preset: null, clipId, session: s.session + 1 })
 }
 
 export { closeExportWizard } from './store'

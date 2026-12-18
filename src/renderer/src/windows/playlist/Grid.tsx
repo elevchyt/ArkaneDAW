@@ -383,6 +383,7 @@ export function Grid({ offsets }: { offsets: Float64Array }) {
 
     // audio clip fade handles (any editing tool)
     if (hit && isFadeZone(hit.zone) && (tool === 'draw' || tool === 'paint' || tool === 'select')) {
+      if ((hit.zone === 'fadeIn' || hit.zone === 'fadeOut') && canvasRef.current) canvasRef.current.style.cursor = 'grabbing'
       return start({ kind: 'fade', zone: hit.zone, clip: hit.clip, before: clips, downY: y, preview: clips })
     }
 
@@ -748,7 +749,8 @@ export function Grid({ offsets }: { offsets: Float64Array }) {
     if (hit) {
       const editing = tool === 'draw' || tool === 'paint' || tool === 'select'
       if (editing && isFadeZone(hit.zone)) {
-        cursor = hit.zone === 'fadeIn' || hit.zone === 'fadeOut' ? 'ew-resize' : 'ns-resize'
+        // Fade handles get their own cursor so they aren't mistaken for the clip's resize edges (ew-resize).
+        cursor = hit.zone === 'fadeIn' || hit.zone === 'fadeOut' ? 'grab' : 'ns-resize'
         useUI.getState().setHint(
           hit.zone === 'fadeIn' || hit.zone === 'fadeOut'
             ? `Drag to ${hit.zone === 'fadeIn' ? 'fade in' : 'fade out'} (overlapping audio clips crossfade automatically)`

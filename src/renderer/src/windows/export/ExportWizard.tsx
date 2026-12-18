@@ -14,6 +14,7 @@ import { useTransport } from '@/store/transport'
 import { barTicks } from '@/audio/sequence'
 import { usedMixerTracks } from '@/audio/engine'
 import { CancelledError, MAX_TAIL_SECONDS, exportProject, projectSpan, type ExportProgress } from '@/audio/export'
+import { sourceName } from '@/windows/playlist/actions'
 import {
   MP3_BITRATES,
   OPUS_BITRATES,
@@ -171,12 +172,16 @@ export function ExportWizard() {
   const open = useExportWizard((s) => s.open)
   const session = useExportWizard((s) => s.session)
   const preset = useExportWizard((s) => s.preset)
+  const clipId = useExportWizard((s) => s.clipId)
   const project = useProject((s) => s.project)
   const projectPath = useProject((s) => s.filePath)
   const currentPattern = useUI((s) => s.currentPattern)
 
   const [s, setS] = useState<ExportSettings>(loadSettings)
+  // Destination of the next render: picked with the folder button or asked for on Start, and forgotten after
+  // every render so each export prompts for its own name instead of overwriting the previous file.
   const [filePath, setFilePath] = useState<string | null>(null)
+  const lastDirRef = useRef<{ dir: string; sep: string } | null>(null)
   const [ff, setFf] = useState<FfmpegInfo | null | undefined>(host ? undefined : null)
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<ExportProgress | null>(null)
@@ -188,11 +193,13 @@ export function ExportWizard() {
     if (!open) return
     const tm = useTransport.getState().mode
     setS((prev) => {
-      const next = { ...prev, mode: tm === 'song' && useProject.getState().project.playlist.clips.length ? ('song' as const) : ('pattern' as const) }
+      const song = tm === 'song' && useProject.getState().project.playlist.clips.length
+      const next = { ...prev, mode: clipId ? ('clip' as const) : song ? ('song' as const) : ('pattern' as const) }
       if (preset) next.format = preset
       if (next.mode === 'pattern' && next.split === 'playlist') next.split = 'none'
       return next
     })
+    setFilePath(null)
     setProgress(null)
     setStatus(null)
     void probeFfmpeg().then(setFf)
@@ -246,24 +253,29 @@ export function ExportWizard() {
 
   const formatOk = s.format === 'wav' || (s.format === 'ogg' ? available[s.oggCodec] : available[s.format])
 
-  const span = projectSpan(project, s.mode, currentPattern)
+  const clip = clipId ? project.playlist.clips.find((c) => c.id === clipId) : undefined
+  const clipName = clip ? sourceName(project, clip).replace(AUDIO_EXT, '') : ''
+  const clipMode = s.mode === 'clip'
+  const span = projectSpan(project, s.mode, currentPattern, clipId)
   const bars = span.ticks / barTicks(project)
   const stems = useMemo(() => {
     if (s.split === 'playlist' && s.mode === 'song') return playlistStems(project)
-    if (s.split === 'mixer') return mixerStems(project, usedMixerTracks(project))
+    if (s.split === 'mixer' && s.mode !== 'clip') return mixerStems(project, usedMixerTracks(project))
     return null
   }, [project, s.split, s.mode])
   const fileCount = stems ? stems.length : 1
   const sizeSec = span.seconds + (s.tail === 'leave' ? 1 : 0)
   const size = estimateBytes(s, sizeSec)
 
-  const displayName = filePath ? baseName(filePath) : `${project.name || 'Untitled'}.${ext}`
+  const defaultName = `${clipMode && clipName ? clipName : project.name || 'Untitled'}.${ext}`
+  const displayName = filePath ? baseName(filePath) : defaultName
   const folderName = splitPath(displayName).base
 
   const chooseFile = async (): Promise<string | null> => {
     if (!host) return null
-    const dir = filePath ? splitPath(filePath).dir : projectPath ? splitPath(projectPath).dir : ''
-    const sep = filePath ? splitPath(filePath).sep : '/'
+    const last = filePath ? splitPath(filePath) : lastDirRef.current ?? (projectPath ? splitPath(projectPath) : null)
+    const dir = last?.dir ?? ''
+    const sep = last?.sep ?? '/'
     const r = await host.dialog.save({
       title: `Render to ${formatLabel(s)} file`,
       defaultPath: dir ? `${dir}${sep}${displayName}` : displayName,
@@ -272,6 +284,8 @@ export function ExportWizard() {
     if (r.canceled || !r.filePath) return null
     let p = r.filePath
     if (!p.toLowerCase().endsWith(`.${ext}`)) p = AUDIO_EXT.test(p) ? p.replace(AUDIO_EXT, `.${ext}`) : `${p}.${ext}`
+    const sp = splitPath(p)
+    lastDirRef.current = { dir: sp.dir, sep: sp.sep }
     setFilePath(p)
     return p
   }
@@ -290,7 +304,8 @@ export function ExportWizard() {
     setProgress({ fileIndex: 0, fileCount, fileName: displayName, phase: 'render', fraction: 0, fileFraction: 0 })
     const t0 = performance.now()
     try {
-      const res = await exportProject({ settings: s, project: useProject.getState().project, patternId: useUI.getState().currentPattern, filePath: target, ffmpeg: ff ?? null, signal: ac.signal, onProgress: setProgress })
+      // Browser build: the name becomes the download's file name.
+      const res = await exportProject({ settings: s, project: useProject.getState().project, patternId: useUI.getState().currentPattern, clipId, filePath: target ?? (host ? null : displayName), ffmpeg: ff ?? null, signal: ac.signal, onProgress: setProgress })
       const secs = ((performance.now() - t0) / 1000).toFixed(1)
       const skipped = res.skippedSilent.length ? ` (${res.skippedSilent.length} silent track${res.skippedSilent.length > 1 ? 's' : ''} skipped)` : ''
       const where = res.folder ? `${res.files.length} file${res.files.length === 1 ? '' : 's'} in ${res.folder}` : res.files[0] ? baseName(res.files[0]) : displayName
@@ -306,6 +321,7 @@ export function ExportWizard() {
       setProgress(null)
     } finally {
       abortRef.current = null
+      setFilePath(null)
       setRunning(false)
     }
   }
@@ -368,8 +384,9 @@ export function ExportWizard() {
                   <FlSelect
                     value={s.mode}
                     disabled={dis}
-                    onChange={(v) => set({ mode: v, split: v === 'pattern' && s.split === 'playlist' ? 'none' : s.split })}
+                    onChange={(v) => set({ mode: v, split: v !== 'song' && s.split === 'playlist' ? 'none' : s.split })}
                     options={[
+                      ...(clip ? [{ value: 'clip' as const, label: `Clip (${clipName})` }] : []),
                       { value: 'song', label: 'Full song' },
                       { value: 'pattern', label: `Pattern${project.patterns.find((p) => p.id === currentPattern) ? ` (${project.patterns.find((p) => p.id === currentPattern)!.name})` : ''}` }
                     ]}
@@ -501,13 +518,13 @@ export function ExportWizard() {
               <Section title="Miscellaneous" className="flex-1">
                 <div className="text-[10px] text-fl-dim">Split tracks</div>
                 <div role="radiogroup" aria-label="Split tracks" className="flex flex-col">
-                  <Radio on={s.split === 'none'} disabled={dis} onClick={() => set({ split: 'none' })}>
+                  <Radio on={s.split === 'none' || clipMode} disabled={dis || clipMode} onClick={() => set({ split: 'none' })}>
                     None (one merged master file)
                   </Radio>
                   <Radio on={s.split === 'playlist'} disabled={dis || s.mode !== 'song'} onClick={() => set({ split: 'playlist' })} title={s.mode !== 'song' ? 'Needs Full song mode' : 'One file per playlist track with clips'}>
                     Split playlist tracks
                   </Radio>
-                  <Radio on={s.split === 'mixer'} disabled={dis} onClick={() => set({ split: 'mixer' })} title="One file per used mixer insert, plus the master">
+                  <Radio on={s.split === 'mixer' && !clipMode} disabled={dis || clipMode} onClick={() => set({ split: 'mixer' })} title={clipMode ? 'Not available for a single clip' : 'One file per used mixer insert, plus the master'}>
                     Split mixer tracks
                   </Radio>
                 </div>
@@ -515,7 +532,7 @@ export function ExportWizard() {
                 <Radio role="switch" on={s.masterFx} disabled={dis || s.split !== 'mixer'} onClick={() => set({ masterFx: !s.masterFx })} title="Pass each insert through the master track's effects when splitting mixer tracks">
                   Enable master effects
                 </Radio>
-                <Radio role="switch" on={s.trimSilence && s.split === 'none'} disabled={dis || s.split !== 'none'} onClick={() => set({ trimSilence: !s.trimSilence })} title={s.split !== 'none' ? 'Disabled when splitting (keeps stems aligned)' : 'Remove leading and trailing silence'}>
+                <Radio role="switch" on={s.trimSilence && (s.split === 'none' || clipMode)} disabled={dis || (s.split !== 'none' && !clipMode)} onClick={() => set({ trimSilence: !s.trimSilence })} title={s.split !== 'none' ? 'Disabled when splitting (keeps stems aligned)' : 'Remove leading and trailing silence'}>
                   Trim silence
                 </Radio>
                 {stems && (

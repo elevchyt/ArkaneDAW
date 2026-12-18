@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Clip, MixerTrack, PlaylistTrack, Project } from '../../store/types'
-import { mixerStems, playlistStems, soloPlaylistTrack } from './split'
+import { isolateClip, mixerStems, playlistStems, soloPlaylistTrack } from './split'
 
 const track = (i: number, name = `Track ${i + 1}`, muted = false): PlaylistTrack => ({ id: `t${i}`, name, color: '#000', height: 52, muted, locked: false })
 const clip = (id: string, trackIdx: number, kind: Clip['kind'] = 'pattern', muted = false): Clip => ({ id, kind, ref: 'r', track: trackIdx, start: 0, length: 96, offset: 0, muted })
@@ -39,5 +39,21 @@ describe('mixer split', () => {
       { name: 'Insert 2', index: 2 },
       { name: 'Insert 3', index: 3 }
     ])
+  })
+})
+
+describe('clip export', () => {
+  it('keeps only the clip, moved to tick 0, unmuted, at the given tempo', () => {
+    const p = project()
+    p.playlist.clips.push({ ...clip('f', 3, 'audio', true), start: 384, offset: 48 })
+    const out = isolateClip(p, 'f', 97)!
+    expect(out.tempo).toBe(97)
+    expect(out.playlist.clips).toEqual([{ ...clip('f', 3, 'audio'), start: 0, offset: 48 }])
+    expect(out.playlist.tracks[3].muted).toBe(false)
+    expect(p.playlist.tracks[3].muted).toBe(true)
+  })
+  it('refuses automation and missing clips', () => {
+    expect(isolateClip(project(), 'c', 120)).toBeNull()
+    expect(isolateClip(project(), 'zz', 120)).toBeNull()
   })
 })

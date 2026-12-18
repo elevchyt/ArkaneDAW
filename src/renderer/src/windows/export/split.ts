@@ -43,3 +43,21 @@ export function mixerStems(p: Project, used: Iterable<number>): Stem[] {
   }
   return out
 }
+
+/**
+ * Project copy holding only clip `clipId` (pattern or audio), moved to tick 0 and audible even when it or its
+ * track is muted, at a constant `bpm` (the tempo where the clip sits). null when there is no such clip.
+ */
+export function isolateClip(p: Project, clipId: string, bpm: number): Project | null {
+  const c = p.playlist.clips.find((x) => x.id === clipId)
+  if (!c || c.kind === 'automation') return null
+  return {
+    ...p,
+    tempo: bpm,
+    playlist: {
+      ...p.playlist,
+      tracks: p.playlist.tracks.map((t, i) => (i === c.track && t.muted ? { ...t, muted: false } : t)),
+      clips: [{ ...c, start: 0, muted: false }]
+    }
+  }
+}

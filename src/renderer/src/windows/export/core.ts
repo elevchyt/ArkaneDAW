@@ -6,7 +6,8 @@ export type ExportFormat = 'wav' | 'mp3' | 'ogg' | 'flac'
 export type OggCodec = 'vorbis' | 'opus'
 export type TailMode = 'leave' | 'cut' | 'wrap'
 export type SplitMode = 'none' | 'playlist' | 'mixer'
-export type RenderMode = 'song' | 'pattern'
+/** 'clip' renders one playlist clip on its own (never persisted: the wizard is opened for it from the clip menu). */
+export type RenderMode = 'song' | 'pattern' | 'clip'
 export type WavBits = 16 | 24 | 32
 
 export interface ExportSettings {

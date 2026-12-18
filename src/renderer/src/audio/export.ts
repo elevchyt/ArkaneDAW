@@ -34,7 +34,7 @@ import {
   type RenderMode,
   type TailMode
 } from '../windows/export/core'
-import { mixerStems, playlistStems, soloPlaylistTrack } from '../windows/export/split'
+import { isolateClip, mixerStems, playlistStems, soloPlaylistTrack } from '../windows/export/split'
 import { CancelledError, ffmpegEncode, rendererChildProcess, type FfmpegInfo } from '../windows/export/ffmpeg'
 
 export { CancelledError }
@@ -50,6 +50,8 @@ export interface RenderRequest {
   project: Project
   mode: RenderMode
   patternId?: string | null
+  /** mode 'clip': the playlist clip to render on its own. */
+  clipId?: string | null
   sampleRate: number
   tail: TailMode
   target?: RenderTarget
@@ -72,8 +74,19 @@ function pickPattern(p: Project, id?: string | null) {
   return p.patterns.find((x) => x.id === id) ?? p.patterns[0]
 }
 
+/** Project copy that renders only clip `clipId` from tick 0 (mode 'clip'), at the tempo where the clip sits. */
+export function clipProject(p: Project, clipId?: string | null): Project | null {
+  const c = clipId ? p.playlist.clips.find((x) => x.id === clipId) : null
+  return c ? isolateClip(p, c.id, tempoMap(p).bpmAt(c.start)) : null
+}
+
 /** Length of what a render covers, in ticks and seconds (no tail). */
-export function projectSpan(p: Project, mode: RenderMode, patternId?: string | null): { ticks: number; seconds: number } {
+export function projectSpan(p: Project, mode: RenderMode, patternId?: string | null, clipId?: string | null): { ticks: number; seconds: number } {
+  if (mode === 'clip') {
+    const cp = clipProject(p, clipId)
+    const ticks = cp ? cp.playlist.clips[0].length : 0
+    return { ticks, seconds: cp ? constantTempo(cp.tempo).secondsAt(ticks) : 0 }
+  }
   const pattern = pickPattern(p, patternId)
   const ticks = mode === 'song' ? songLength(p) : pattern ? patternLength(pattern, p) : 0
   return { ticks, seconds: (mode === 'song' ? tempoMap(p) : constantTempo(p.tempo)).secondsAt(ticks) }
@@ -129,12 +142,15 @@ function applyTarget(engine: AudioEngine, target: RenderTarget): boolean {
 
 /** Render once. Throws CancelledError when `signal` aborts. */
 export async function renderRaw(req: RenderRequest): Promise<RawRender> {
-  const p = req.project
   const sr = req.sampleRate
   const signal = req.signal
-  const mode = req.mode === 'song' && p.playlist.clips.length ? 'song' : 'pattern'
+  // Clip mode: render a one-clip project in song mode, cut at the clip's exact end (not the next bar).
+  const isolated = req.mode === 'clip' ? clipProject(req.project, req.clipId) : null
+  if (req.mode === 'clip' && !isolated) throw new Error('The clip to export no longer exists.')
+  const p = isolated ?? req.project
+  const mode = (req.mode === 'song' || isolated) && p.playlist.clips.length ? 'song' : 'pattern'
   const pattern = pickPattern(p, req.patternId)
-  const { ticks: lenTicks, seconds: songSec } = projectSpan(p, mode, req.patternId)
+  const { ticks: lenTicks, seconds: songSec } = projectSpan(req.project, isolated ? 'clip' : mode, req.patternId, req.clipId)
   // Same tick ⇄ time mapping as live playback (tempo automation only plays in song mode).
   const map = mode === 'song' ? tempoMap(p) : constantTempo(p.tempo)
   const totalSec = LEAD + songSec + (req.tail === 'cut' ? 0 : MAX_TAIL_SECONDS)
@@ -256,6 +272,8 @@ export interface ExportJob {
   settings: ExportSettings
   project: Project
   patternId?: string | null
+  /** mode 'clip': the playlist clip to render. */
+  clipId?: string | null
   /** Destination file (Electron). null → browser download (WAV only). */
   filePath: string | null
   ffmpeg: FfmpegInfo | null
@@ -282,7 +300,7 @@ export function planExport(job: Pick<ExportJob, 'settings' | 'project' | 'filePa
   const p = job.project
   const ext = fileExtension(s.format)
   const base = job.filePath ?? `${p.name || 'Untitled'}.${ext}`
-  if (s.split === 'none' || (s.split === 'playlist' && s.mode !== 'song')) {
+  if (s.split === 'none' || (s.split === 'playlist' && s.mode !== 'song') || (s.split === 'mixer' && s.mode === 'clip')) {
     return { folder: null, files: [{ name: 'Master', path: base, project: p, target: { kind: 'master' } }] }
   }
   const stems = s.split === 'playlist' ? playlistStems(p) : mixerStems(p, usedMixerTracks(p))
@@ -332,6 +350,7 @@ export async function exportProject(job: ExportJob): Promise<ExportResult> {
       project: f.project,
       mode: s.mode,
       patternId: job.patternId,
+      clipId: job.clipId,
       sampleRate: s.sampleRate,
       tail: s.tail,
       target: f.target,
