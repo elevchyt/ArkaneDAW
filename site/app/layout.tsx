@@ -6,7 +6,7 @@ const sans = Noto_Sans({ variable: '--font-noto-sans', subsets: ['latin'] })
 const mono = JetBrains_Mono({ variable: '--font-jetbrains-mono', subsets: ['latin'] })
 
 const description =
-  'Free, open-source pattern-based DAW for Linux and Windows: channel rack, piano roll, playlist and mixer, 13 instruments, 19 effects, VST3 / VST2 / CLAP hosting.'
+  'Free, open-source pattern-based DAW for Linux and Windows: channel rack, piano roll, playlist and mixer, 13 instruments, 19 effects, VST3 / VST2 / CLAP hosting and live collaboration.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(

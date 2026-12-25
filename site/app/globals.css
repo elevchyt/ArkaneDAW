@@ -100,6 +100,10 @@ h2 { margin: 0 0 6px; font: 600 13px var(--mono); letter-spacing: 0.14em; text-t
 .feature p { margin: 0; font-size: 14px; }
 .feature code { font: 13px var(--mono); color: var(--green); }
 
+/* Live Collaboration */
+.collab { margin-bottom: 14px; }
+.fine { margin: 16px 0 0; max-width: 78ch; font-size: 13px; color: var(--dim); }
+
 /* Channel rack */
 .rack { border: 1px solid var(--border); border-radius: 5px; overflow: hidden; background: var(--panel); }
 .rows { padding: 8px 10px 10px; display: grid; gap: 5px; }
@@ -119,8 +123,10 @@ footer {
 footer a { color: var(--text); text-decoration: none; }
 footer a:hover { color: var(--orange); }
 
-@media (max-width: 720px) {
+@media (max-width: 1020px) {
   .menu { display: none; }
+}
+@media (max-width: 720px) {
   .toolbar { gap: 10px; padding: 0 14px; }
   .kofi { padding: 0 9px; }
   .kofi span { display: none; }
@@ -128,4 +134,7 @@ footer a:hover { color: var(--orange); }
   .dl { min-width: 0; }
   .row { grid-template-columns: 14px 1fr; }
   .row .desc { display: none; }
+  /* the whole window would be too small to read: show the part with the pointers */
+  .collab { max-height: 340px; }
+  .collab img { width: 250%; max-width: none; margin-left: -112%; }
 }

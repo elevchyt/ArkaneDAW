@@ -3,6 +3,7 @@ import { Suspense } from 'react'
 import { DownloadButtons, PersonalDownloadButtons } from '@/components/downloads'
 import { CupIcon } from '@/components/icons'
 import { getLatestRelease, RELEASES_URL, REPO_URL } from '@/lib/release'
+import collaboration from '@/public/collaboration.png'
 import screenshot from '@/public/screenshot.png'
 
 const KOFI_URL = 'https://ko-fi.com/lefterisdev'
@@ -15,6 +16,13 @@ const FEATURES = [
     title: 'Scriptable projects',
     body: <>Projects (<code>.arkane</code>) are plain JSON, so scripts and coding agents can write them. The app reloads on change.</>,
   },
+]
+
+const COLLAB = [
+  { title: 'See each other work', body: <>Everyone has a name, a color and a live pointer. You see which pattern, channel or clip each person is on.</> },
+  { title: 'Join with a code', body: <>Up to 12 people per project. The same code opens it again later, and you can add a password.</> },
+  { title: 'Samples come along', body: <>Drop in a sample or record a take and the others get it automatically. Chat is built in.</> },
+  { title: 'Nothing to merge', body: <>Every change is saved as you make it. Undo only takes back your own edits, and playback stays yours.</> },
 ]
 
 const INSTRUMENTS: [string, string][] = [
@@ -59,6 +67,7 @@ export default async function Page({ searchParams }: PageProps<'/'>) {
         </a>
         <nav className="menu">
           <a href="#features">Features</a>
+          <a href="#collaboration">Collaboration</a>
           <a href="#instruments">Instruments</a>
           <a href={RELEASES_URL}>Releases</a>
           <a href={REPO_URL}>GitHub</a>
@@ -86,7 +95,8 @@ export default async function Page({ searchParams }: PageProps<'/'>) {
           </h1>
           <p className="lede">
             ArkaneDAW is a pattern-based digital audio workstation with a channel rack, piano roll, playlist and mixer, its own
-            family of instruments and effects, VST3 / VST2 / CLAP hosting, and audio and MIDI recording.
+            family of instruments and effects, VST3 / VST2 / CLAP hosting, audio and MIDI recording, and live
+            collaboration.
           </p>
           <Suspense fallback={<DownloadButtons release={release} os="other" />}>
             <PersonalDownloadButtons release={release} searchParams={searchParams} />
@@ -120,6 +130,35 @@ export default async function Page({ searchParams }: PageProps<'/'>) {
               </div>
             ))}
           </div>
+        </section>
+
+        <section id="collaboration">
+          <h2>Live Collaboration</h2>
+          <p className="h2-sub">Make a track together, in the same project, at the same time.</p>
+          <div className="frame collab">
+            <TitleBar title="ArkaneDAW — Midnight Session" />
+            <Image
+              src={collaboration}
+              alt="Four people in one ArkaneDAW project: named pointers and colored marks on the clips, patterns and channels they are working on, with the session chat open"
+              sizes="(max-width: 720px) 250vw, (max-width: 1120px) 100vw, 1072px"
+              placeholder="blur"
+            />
+          </div>
+          <div className="features">
+            {COLLAB.map((f) => (
+              <div className="feature" key={f.title}>
+                <h3>
+                  <span className="led" />
+                  {f.title}
+                </h3>
+                <p>{f.body}</p>
+              </div>
+            ))}
+          </div>
+          <p className="fine">
+            Free, no account needed. Shared projects and their samples are uploaded to ArkaneDAW&apos;s cloud and deleted once nobody
+            has opened them for 30 days. VST and CLAP plugins have to be installed on each computer.
+          </p>
         </section>
 
         <section id="instruments">
