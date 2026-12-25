@@ -49,6 +49,7 @@ import { handleGridDrop } from './drop'
 import { setTimeSelection } from './Ruler'
 import { rightShiftHeld } from '@/shell/rightShift'
 import { cursorSurface } from '@/collab/cursors'
+import { paintNameTag } from '@/collab/marks'
 import { useCollab } from '@/collab/store'
 
 type Drag =
@@ -148,19 +149,34 @@ export function Grid({ offsets }: { offsets: Float64Array }) {
     })
     paintOthers(ctx, v0, d && 'preview' in d ? d.preview : p.playlist.clips)
   }
-  /** Live session: a thin outline in their colour around the clips other people have selected. */
+  /** Live session: an outline in their colour around the clips other people have selected, with their name. */
   const paintOthers = (ctx: CanvasRenderingContext2D, v: View, clips: readonly Clip[]) => {
     const { others, presence } = useCollab.getState()
-    if (!others.length) return
+    const people = others.map((who) => ({ who, ids: new Set(presence[who.id]?.sel) })).filter((p) => p.ids.size)
+    if (!people.length) return
     const off = offsetsRef.current
-    for (const who of others) {
-      const ids = new Set(presence[who.id]?.sel)
-      if (!ids.size) continue
+    const width = ctx.canvas.clientWidth
+    const seen = clips.filter((c) => tickToX(v, c.start + c.length) > 0 && tickToX(v, c.start) < width && people.some((p) => p.ids.has(c.id)))
+    // several people on one clip: outlines inside each other, names next to each other
+    const nested = new Map<string, number>()
+    const tagEnd = new Map<string, number>()
+    for (const { who, ids } of people) {
+      const first = new Map<number, Clip>()
       ctx.strokeStyle = who.color
       ctx.lineWidth = 1.5
-      for (const c of clips) {
+      for (const c of seen) {
         if (!ids.has(c.id)) continue
-        ctx.strokeRect(tickToX(v, c.start) + 1, off[c.track] - v.scrollY + 1.5, Math.max(2, c.length * v.ppt - 2), off[c.track + 1] - off[c.track] - 3)
+        const n = nested.get(c.id) ?? 0
+        nested.set(c.id, n + 1)
+        const d = 1 + n * 2
+        ctx.strokeRect(tickToX(v, c.start) + d, off[c.track] - v.scrollY + d + 0.5, Math.max(2, c.length * v.ppt - 2 * d), Math.max(2, off[c.track + 1] - off[c.track] - 2 * d - 1))
+        const f = first.get(c.track)
+        if (!f || c.start < f.start) first.set(c.track, c)
+      }
+      // one name per track is enough for a block of clips
+      for (const c of first.values()) {
+        const x = tagEnd.get(c.id) ?? Math.max(1, tickToX(v, c.start) + 1)
+        tagEnd.set(c.id, x + 1 + paintNameTag(ctx, who.name, who.color, x, off[c.track + 1] - v.scrollY - 1))
       }
     }
   }

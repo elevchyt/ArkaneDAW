@@ -1,4 +1,5 @@
-// Small colour marks on what other people have open or selected (patterns, channels, mixer tracks, windows).
+// Small colour marks and name bubbles on what other people have open or selected (patterns, channels, mixer tracks, windows).
+import { cn } from '@/lib/utils'
 import type { Presence } from './protocol'
 import { useCollab } from './store'
 
@@ -18,19 +19,52 @@ export function useMarks(at: (p: Where) => boolean): Mark[] {
 
 export const marksLabel = (m: Mark[]): string => m.map((x) => x.name).join(', ')
 
-export function MarkDots({ marks, size = 6, title = 'here' }: { marks: Mark[]; size?: number; title?: string }) {
+/** Tiny name bubbles. Several people in one place: their initials, as in the toolbar. */
+export function NameTags({ marks, title = 'here', className }: { marks: Mark[]; title?: string; className?: string }) {
   if (!marks.length) return null
+  const one = marks.length === 1
   return (
-    <span className="flex shrink-0 items-center gap-[2px]" title={`${marksLabel(marks)} ${marks.length > 1 ? 'are' : 'is'} ${title}`} data-marks={marksLabel(marks)}>
-      {marks.slice(0, 5).map((m, i) => (
-        <span key={i} className="rounded-full" style={{ width: size, height: size, background: m.color, boxShadow: '0 0 0 1px rgba(0,0,0,.35)' }} />
+    <span className={cn('flex shrink-0 items-center gap-[2px]', className)} title={`${marksLabel(marks)} ${one ? 'is' : 'are'} ${title}`} data-marks={marksLabel(marks)}>
+      {marks.slice(0, 4).map((m, i) => (
+        <span
+          key={i}
+          className="max-w-[56px] truncate rounded-[3px] px-[3px] text-[8px] font-bold leading-[11px] text-[#14191b] shadow-[0_0_0_1px_rgba(0,0,0,.35)]"
+          style={{ background: m.color }}
+        >
+          {one ? m.name : [...m.name][0]?.toUpperCase()}
+        </span>
       ))}
+      {marks.length > 4 && <span className="text-[8px] font-bold leading-[11px]">+{marks.length - 4}</span>}
     </span>
   )
 }
 
+const TAG_FONT = '700 8px "Noto Sans", system-ui, sans-serif'
+/** The same bubble on a canvas, its bottom left corner at x, y. Returns its width. */
+export function paintNameTag(g: CanvasRenderingContext2D, name: string, color: string, x: number, y: number): number {
+  g.save()
+  g.font = TAG_FONT
+  const chars = [...name]
+  const text = chars.length > 12 ? `${chars.slice(0, 11).join('')}…` : name
+  const w = Math.ceil(g.measureText(text).width) + 6
+  g.fillStyle = color
+  g.beginPath()
+  g.roundRect(x, y - 11, w, 11, 2)
+  g.fill()
+  g.fillStyle = '#14191b'
+  g.textAlign = 'left'
+  g.textBaseline = 'middle'
+  g.fillText(text, x + 3, y - 5)
+  g.restore()
+  return w
+}
+
 export function PatternMarks({ id }: { id: string }) {
-  return <MarkDots marks={useMarks((p) => p.pattern === id)} title="on this pattern" />
+  return <NameTags marks={useMarks((p) => p.pattern === id)} title="on this pattern" />
+}
+
+export function ChannelTags({ id }: { id: string }) {
+  return <NameTags marks={useMarks((p) => p.channels.includes(id))} title="on this channel" />
 }
 
 /** A stripe down the left edge of a channel rack row, split between the people who have it selected. */
@@ -50,14 +84,18 @@ export function MixerMark({ index }: { index: number }) {
   const marks = useMarks((p) => p.mixer === index)
   if (!marks.length) return null
   return (
-    <span className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[2px]" data-marks={marksLabel(marks)}>
-      {marks.map((m, i) => (
-        <span key={i} className="flex-1" style={{ background: m.color }} />
-      ))}
-    </span>
+    <>
+      <span className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[2px]">
+        {marks.map((m, i) => (
+          <span key={i} className="flex-1" style={{ background: m.color }} />
+        ))}
+      </span>
+      {/* under the track number; a strip is ~32 px wide, so long names are cut */}
+      <NameTags marks={marks} title="on this track" className="pointer-events-none absolute inset-x-px top-[17px] z-10 justify-center overflow-hidden [&>span]:max-w-full" />
+    </>
   )
 }
 
 export function WindowMarks({ id }: { id: string }) {
-  return <MarkDots marks={useMarks((p) => p.win === id)} title="in this window" />
+  return <NameTags marks={useMarks((p) => p.win === id)} title="in this window" />
 }

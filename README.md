@@ -46,10 +46,13 @@ MP3/OGG/FLAC export needs `ffmpeg`; the app tells you how to install anything th
 
 ## Live Collaboration
 
-Work on one project with others in real time: press **Live Collaboration** in the toolbar, start a session and send the
-invite code. You see each other's pointers and what everyone is working on, and there is a chat. Playback stays your own.
+Work on one project with others in real time: press **Live Collaboration** in the toolbar, share your project and
+send the invite code. You see each other's pointers and what everyone is working on, and there is a chat. Playback stays
+your own. The same code opens the project again later, also when nobody else is there, and you can protect it with a
+password that people enter once per computer.
+
 Every change is saved online as you make it, and samples are shared automatically. The project and its samples are uploaded
-to ArkaneDAW's cloud for this; sessions nobody opens for 30 days are deleted. *FILE › Save a local copy…* keeps a copy on
+to ArkaneDAW's cloud for this; projects nobody opens for 30 days are deleted, and you can delete yours at any time. *FILE › Save a local copy…* keeps a copy on
 your computer. VST and CLAP plugins have to be installed on each computer.
 
 ## Scripting and AI agents

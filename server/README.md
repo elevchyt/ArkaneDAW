@@ -13,6 +13,16 @@ ARKANE_COLLAB_URL=http://localhost:8790 npm run dev   # an app that uses it
 
 In the browser version, set `localStorage['arkane.collab.server']` instead.
 
+## Codes, passwords and deleting
+
+* The **code** (16 letters and numbers) is the project's lasting address. Leaving never deletes anything.
+* A **password** is optional and set when the project is shared. The server keeps only an argon2id hash. The host's computer
+  keeps the password itself (in the app's local storage), so the host can look it up.
+* Whoever gets in receives the project's `token`. The app remembers it, so the password is asked once per computer. It also
+  signs file requests. The host has a `hostKey`: it opens the project without the password.
+* `POST /delete` `{ code, hostKey }` removes a project and its audio. It is refused while anyone has the project open.
+* Wrong codes, passwords and host keys count towards one limit: 15 per minute and address.
+
 ## Where it runs
 
 Railway project **arkanedaw** (Amsterdam): function `collab`, volume `sessions` at `/data`, bucket `audio`. The app's

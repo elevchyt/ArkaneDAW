@@ -206,6 +206,9 @@ Several people edit one project in real time. Code: `renderer/src/collab/`, serv
 * **Local only**: playback, windows, zoom, selection, `samples[].path/embedded`, `mixer[].armed/inputDevice`.
 * **Audio** (`files.ts`): content-addressed (`samples[].file` = SHA-256 + extension), uploaded to the bucket with a signed link,
   downloaded in the background to `<userData>/collab-audio/`. Browser folder *Session samples*.
+* **Access**: the 16-character code is the project's lasting address; leaving never ends it. Optional password: hashed on the
+  server, readable only on the host's computer. `RecentSession` (*Your live projects*, local storage) holds the `token` or
+  `hostKey` that opens a project again without the password. Only the host can delete it, while nobody has it open.
 * **Presence**: pointer, pattern, channels, mixer track, selection. Never saved. Pointers are sent in **document units**
   (tick/track, tick/key: `cursorSurface`) or relative to a named element (`cursorAnchor`), so they point at the same thing at
   another zoom or window layout. A new window that shows a timeline should register a surface.

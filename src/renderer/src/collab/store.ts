@@ -5,11 +5,18 @@ import { PERSON_COLORS, type ChatMessage, type Person, type Presence } from './p
 
 export type FileState = { s: 'up' | 'down' | 'ready' | 'waiting' | 'error'; progress?: number; message?: string }
 
+/** A live project this computer has been in: everything needed to open it again. */
 export interface RecentSession {
   code: string
   name: string
   at: number
+  /** we shared it */
   hostKey?: string
+  /** lets us back in without the password */
+  token?: string
+  /** new people need a password; the password itself is only known on the host's computer */
+  locked?: boolean
+  password?: string
 }
 
 /** Joins / leaves shown between chat messages (not sent, not kept). */
@@ -30,10 +37,13 @@ interface CollabState {
   /** round trip, ms */
   ping: number | null
   error: string | null
+  /** the project with this code asked for a password */
+  askPassword: string | null
   dialog: boolean
   files: Record<string, FileState>
   name: string
   color: string
+  /** last opened first */
   recent: RecentSession[]
 }
 
@@ -69,6 +79,7 @@ export const useCollab = create<CollabState>(() => ({
   unsaved: 0,
   ping: null,
   error: null,
+  askPassword: null,
   dialog: false,
   files: {},
   name: read<string>(NAME_KEY, ''),

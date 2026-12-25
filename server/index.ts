@@ -3,6 +3,7 @@
 //   WebSocket /ws   one room per session: takes everyone's ops, puts them in one order, saves them, passes them on
 //   POST /files     where to upload / download a session's audio files (presigned bucket URLs, so the audio itself
 //                   never goes through this process)
+//   POST /delete    the host removes a project from the cloud
 //   GET  /health
 //
 // Every batch of ops is in SQLite before it is acknowledged: what a client shows as "saved" survives a restart.
@@ -22,6 +23,8 @@ import {
   type Batch,
   type ChatMessage,
   type ClientMessage,
+  type DeleteReply,
+  type DeleteRequest,
   type FileReply,
   type FileRequest,
   type Person,
@@ -58,9 +61,12 @@ db.exec(`
     code TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (code, name)
   ) WITHOUT ROWID;
 `)
+// argon2 hash, null = no password. The password itself only stays on the host's computer.
+if (!db.query<{ name: string }, []>('PRAGMA table_info(sessions)').all().some((c) => c.name === 'password')) db.exec('ALTER TABLE sessions ADD COLUMN password TEXT')
 const q = {
-  create: db.query('INSERT INTO sessions (code, token, host_key, created, used, rev, project, seqs) VALUES (?1, ?2, ?3, ?4, ?4, 0, ?5, ?6)'),
-  session: db.query<{ code: string; token: string; host_key: string; used: number; rev: number; project: string; seqs: string }, [string]>('SELECT * FROM sessions WHERE code = ?1'),
+  create: db.query('INSERT INTO sessions (code, token, host_key, created, used, rev, project, seqs, password) VALUES (?1, ?2, ?3, ?4, ?4, 0, ?5, ?6, ?7)'),
+  session: db.query<{ code: string; token: string; host_key: string; used: number; rev: number; project: string; seqs: string; password: string | null }, [string]>('SELECT * FROM sessions WHERE code = ?1'),
+  access: db.query<{ token: string; host_key: string; password: string | null }, [string]>('SELECT token, host_key, password FROM sessions WHERE code = ?1'),
   token: db.query<{ token: string }, [string]>('SELECT token FROM sessions WHERE code = ?1'),
   used: db.query('UPDATE sessions SET used = ?2 WHERE code = ?1'),
   snapshot: db.query('UPDATE sessions SET rev = ?2, project = ?3, seqs = ?4, used = ?5 WHERE code = ?1'),
@@ -158,6 +164,8 @@ interface Conn {
   ip: string
   room: Room | null
   person: Person | null
+  /** being let in: a password takes a moment to check */
+  entering: boolean
   /** message budget, refilled over time */
   budget: number
   at: number
@@ -181,6 +189,7 @@ class Room {
     readonly code: string,
     readonly token: string,
     readonly hostKey: string,
+    readonly locked: boolean,
     public rev: number,
     public project: object,
     public seqs: Record<string, number>
@@ -269,6 +278,7 @@ class Room {
       seq: this.seqs[you.id] ?? 0,
       token: this.token,
       hostKey: host ? this.hostKey : undefined,
+      locked: this.locked,
       ...(batches ? { batches } : { project: this.project })
     })
     this.cast({ t: 'people', people: this.people() }, you.id)
@@ -304,11 +314,29 @@ function openRoom(code: string): Room | null {
     seqs[b.by] = b.seq
     rev = b.rev
   }
-  const room = new Room(code, s.token, s.host_key, rev, project, seqs)
+  const room = new Room(code, s.token, s.host_key, !!s.password, rev, project, seqs)
   room.saved = s.rev
   room.tail = log
   rooms.set(code, room)
   return room
+}
+
+/** Only when nobody has it open: a project never disappears under someone's hands. */
+async function hostDelete(r: DeleteRequest | null, ip: string): Promise<DeleteReply> {
+  if (typeof r?.code !== 'string' || typeof r.hostKey !== 'string') return { error: 'bad request' }
+  if (limited(`join:${ip}`, 15, 60_000, false)) return { error: 'Too many tries. Try again in a minute.' }
+  const s = q.access.get(r.code)
+  if (!s) return { ok: true }
+  if (!safeEqual(s.host_key, r.hostKey)) {
+    limited(`join:${ip}`, 15, 60_000)
+    return { error: 'Only the person who shared this project can delete it.' }
+  }
+  const here = rooms.get(r.code)?.sockets.size ?? 0
+  if (here) return { error: `${here === 1 ? 'Someone has' : `${here} people have`} this project open right now. Delete it when nobody is working on it.` }
+  const room = rooms.get(r.code)
+  if (room?.closing) clearTimeout(room.closing)
+  await deleteSession(r.code)
+  return { ok: true }
 }
 
 async function deleteSession(code: string): Promise<void> {
@@ -375,30 +403,64 @@ const looksLikeProject = (v: unknown): v is object => {
   )
 }
 
+/** Someone creates a session or asks to be let in. */
+async function enter(ws: Socket, m: Extract<ClientMessage, { t: 'host' | 'join' }>): Promise<void> {
+  const { ip } = ws.data
+  const gone = (): boolean => ws.readyState !== WebSocket.OPEN
+  if (m.v !== PROTOCOL) return send(ws, { t: 'error', code: 'version', message: 'Update ArkaneDAW to use Live Collaboration.' })
+  if (m.password !== undefined && (typeof m.password !== 'string' || m.password.length > LIMITS.password))
+    return send(ws, { t: 'error', code: 'bad', message: `Passwords can have up to ${LIMITS.password} characters.` })
+  if (m.t === 'host') {
+    if (!looksLikeProject(m.project)) return send(ws, { t: 'error', code: 'bad', message: 'This project could not be read by the server.' })
+    if (limited(`host:${ip}`, 20, 3_600_000)) return send(ws, { t: 'error', code: 'busy', message: 'Too many new sessions from here. Try again in an hour.' })
+    const password = m.password ? await Bun.password.hash(m.password, { algorithm: 'argon2id', memoryCost: 19456, timeCost: 2 }) : null
+    if (gone()) return
+    const project = stripProject(m.project)
+    const code = newCode()
+    const room = new Room(code, secret(), secret(), !!password, 0, project, {})
+    q.create.run(code, room.token, room.hostKey, Date.now(), JSON.stringify(project), '{}', password)
+    rooms.set(code, room)
+    return room.enter(ws, m, true, true)
+  }
+  const busy = () => send(ws, { t: 'error', code: 'busy', message: 'Too many wrong tries. Try again in a minute.' })
+  const missing = () => send(ws, { t: 'error', code: 'no-session', message: 'No project has this code. Check it, or ask the person who sent it. Projects nobody opens for a long time are deleted.' })
+  const tries = `join:${ip}`
+  if (limited(tries, 15, 60_000, false)) return busy()
+  const s = typeof m.code === 'string' ? q.access.get(m.code) : null
+  if (!s) {
+    limited(tries, 15, 60_000)
+    return missing()
+  }
+  const isHost = typeof m.hostKey === 'string' && safeEqual(m.hostKey, s.host_key)
+  const known = isHost || (typeof m.token === 'string' && safeEqual(m.token, s.token))
+  if (s.password && !known) {
+    if (!m.password) return send(ws, { t: 'error', code: 'password', message: 'This project needs a password.' })
+    // counted before the check, so many tries at once don't slip through; taken back when it is right
+    if (limited(tries, 15, 60_000)) return busy()
+    if (!(await Bun.password.verify(m.password, s.password))) return send(ws, { t: 'error', code: 'password', message: 'That password is not right.' })
+    const h = hits.get(tries)
+    if (h && h.n > 0) h.n--
+    if (gone()) return
+  }
+  const room = openRoom(m.code)
+  if (!room) return missing()
+  if (room.sockets.size >= LIMITS.people && !room.sockets.has(m.person)) return send(ws, { t: 'error', code: 'full', message: `This session is full (${LIMITS.people} people).` })
+  room.enter(ws, m, isHost, false)
+}
+
 function onMessage(ws: Socket, m: ClientMessage): void {
   const d = ws.data
   if (m.t === 'ping') return send(ws, { t: 'pong', at: m.at })
   if (m.t === 'host' || m.t === 'join') {
-    if (d.room || !validPerson(m.person)) return
-    if (m.v !== PROTOCOL) return send(ws, { t: 'error', code: 'version', message: 'Update ArkaneDAW to use Live Collaboration.' })
-    if (m.t === 'host') {
-      if (!looksLikeProject(m.project)) return send(ws, { t: 'error', code: 'bad', message: 'This project could not be read by the server.' })
-      if (limited(`host:${d.ip}`, 20, 3_600_000)) return send(ws, { t: 'error', code: 'busy', message: 'Too many new sessions from here. Try again in an hour.' })
-      const project = stripProject(m.project)
-      const code = newCode()
-      const room = new Room(code, secret(), secret(), 0, project, {})
-      q.create.run(code, room.token, room.hostKey, Date.now(), JSON.stringify(project), '{}')
-      rooms.set(code, room)
-      return room.enter(ws, m, true, true)
-    }
-    if (limited(`join:${d.ip}`, 15, 60_000, false)) return send(ws, { t: 'error', code: 'busy', message: 'Too many wrong codes. Try again in a minute.' })
-    const room = typeof m.code === 'string' ? openRoom(m.code) : null
-    if (!room) {
-      limited(`join:${d.ip}`, 15, 60_000)
-      return send(ws, { t: 'error', code: 'no-session', message: 'No session has this code. Check it, or ask the host for a new one.' })
-    }
-    if (room.sockets.size >= LIMITS.people && !room.sockets.has(m.person)) return send(ws, { t: 'error', code: 'full', message: `This session is full (${LIMITS.people} people).` })
-    return room.enter(ws, m, typeof m.hostKey === 'string' && safeEqual(m.hostKey, room.hostKey), false)
+    if (d.room || d.entering || !validPerson(m.person)) return
+    d.entering = true
+    enter(ws, m)
+      .catch((e) => {
+        console.error('[enter]', e)
+        send(ws, { t: 'error', code: 'bad', message: 'The server could not process this.' })
+      })
+      .finally(() => (d.entering = false))
+    return
   }
   const { room, person } = d
   if (!room || !person) return
@@ -421,15 +483,6 @@ function onMessage(ws: Socket, m: ClientMessage): void {
       const id = Number(q.addChat.run(room.code, JSON.stringify(msg)).lastInsertRowid)
       return room.cast({ t: 'chat', m: { ...msg, id } })
     }
-    case 'end': {
-      if (!person.host) return
-      room.cast({ t: 'ended' })
-      for (const s of room.sockets.values()) {
-        s.data.room = null
-        s.close(4000, 'ended')
-      }
-      return void deleteSession(room.code)
-    }
   }
 }
 
@@ -445,7 +498,7 @@ const server = Bun.serve<Conn>({
     const url = new URL(req.url)
     const ip = req.headers.get('x-real-ip') ?? srv.requestIP(req)?.address ?? '?'
     if (url.pathname === '/ws') {
-      if (srv.upgrade(req, { data: { ip, room: null, person: null, budget: 600, at: Date.now() } })) return undefined
+      if (srv.upgrade(req, { data: { ip, room: null, person: null, entering: false, budget: 600, at: Date.now() } })) return undefined
       return new Response('WebSocket only', { status: 426 })
     }
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
@@ -454,6 +507,10 @@ const server = Bun.serve<Conn>({
       if (limited(`files:${ip}`, 3000, 60_000)) return Response.json({ error: 'Too many requests.' }, { status: 429, headers: CORS })
       const body = (await req.json().catch(() => null)) as FileRequest | null
       const r = body ? await files(body, url.origin) : { error: 'bad request' }
+      return Response.json(r, { status: r.error ? 400 : 200, headers: CORS })
+    }
+    if (url.pathname === '/delete' && req.method === 'POST') {
+      const r = await hostDelete((await req.json().catch(() => null)) as DeleteRequest | null, ip)
       return Response.json(r, { status: r.error ? 400 : 200, headers: CORS })
     }
     const blob = s3 ? null : BLOB.exec(url.pathname)

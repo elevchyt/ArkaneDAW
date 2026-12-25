@@ -1,6 +1,6 @@
 // Live Collaboration dialog: host the open project or join someone's session, then see who is here and leave.
 import { useEffect, useState } from 'react'
-import { Check, CloudUpload, Copy, Crown, HardDriveDownload, LocateFixed, TriangleAlert, X } from 'lucide-react'
+import { Check, CloudUpload, Copy, Crown, Eye, EyeOff, HardDriveDownload, KeyRound, LocateFixed, Lock, Trash2, TriangleAlert, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { host } from '@/platform'
 import { fmtBytes } from '@/packs/progress'
@@ -17,10 +17,10 @@ import { confirmAction } from '@/system/ConfirmDialog'
 import { confirmUnsaved } from '@/system/UnsavedDialog'
 import { commands } from '@/shell/commands'
 import { uploadSize } from './files'
-import { parseCode, PERSON_COLORS, showCode, LIMITS, type Person } from './protocol'
-import { endSession, forgetRecent, goToPerson, hostSession, joinSession, leaveSession, setProfile } from './session'
+import { CODE_LENGTH, parseCode, PERSON_COLORS, showCode, LIMITS, type Person } from './protocol'
+import { deleteLiveProject, forgetRecent, goToPerson, hostSession, joinSession, leaveSession, setProfile } from './session'
 import { SaveState } from './SaveState'
-import { useCollab } from './store'
+import { useCollab, type RecentSession } from './store'
 
 const close = (): void => useCollab.setState({ dialog: false, error: null })
 const field = 'h-[24px] rounded-[2px] bg-fl-well px-2 text-[11px] text-fl-text outline-none fl-inset placeholder:text-fl-dim/60 focus:shadow-[inset_0_0_0_1px_#7d8f99]'
@@ -111,27 +111,127 @@ function Note({ icon, children, warn }: { icon: React.ReactNode; children: React
   )
 }
 
+/** "just now", "3 h ago", "12 Mar" */
+function ago(at: number): string {
+  const min = Math.floor((Date.now() - at) / 60_000)
+  if (min < 1) return 'just now'
+  if (min < 60) return `${min} min ago`
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`
+  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+function useCopy(text: string): [boolean, () => void] {
+  const [copied, setCopied] = useState(false)
+  const copy = () =>
+    void copyText(text).then((ok) => {
+      if (!ok) return
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  return [copied, copy]
+}
+
+/** For the host: the password they chose, hidden until asked for. */
+function Password({ value }: { value: string }) {
+  const [shown, setShown] = useState(false)
+  const [copied, copy] = useCopy(value)
+  const btn = 'grid h-[20px] w-[20px] shrink-0 place-items-center rounded-[2px] bg-[#46525a] hover:bg-[#515e66] hover:text-white'
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <KeyRound size={11} className="shrink-0 text-fl-orange" />
+      <span className="text-fl-dim">Password</span>
+      <span className="min-w-0 select-text truncate rounded-[2px] bg-fl-well px-2 font-mono leading-[20px] text-[#e9f3ff] fl-inset" data-password>
+        {shown ? value : '••••••••'}
+      </span>
+      <button type="button" className={btn} title={shown ? 'Hide the password' : 'Show the password'} aria-label={shown ? 'Hide the password' : 'Show the password'} onClick={() => setShown(!shown)}>
+        {shown ? <EyeOff size={11} /> : <Eye size={11} />}
+      </button>
+      <button type="button" className={btn} title="Copy the password" aria-label="Copy the password" onClick={copy}>
+        {copied ? <Check size={11} /> : <Copy size={11} />}
+      </button>
+    </span>
+  )
+}
+
+function RecentRow({ r, busy, open }: { r: RecentSession; busy: boolean; open: () => void }) {
+  const [password, setPassword] = useState(false)
+  const icon = 'grid h-[18px] w-[18px] shrink-0 place-items-center text-fl-dim hover:text-white'
+  const remove = async () => {
+    const ok = await confirmAction({
+      title: 'Delete from the cloud',
+      message: `Delete "${r.name}" and its audio from ArkaneDAW's cloud?`,
+      detail: 'Nobody will be able to open it with its code any more. This cannot be undone. Copies saved on a computer are not touched.',
+      confirmLabel: 'Delete'
+    })
+    if (ok) useCollab.setState({ error: await deleteLiveProject(r) })
+  }
+  return (
+    <div className="flex flex-col" data-recent={r.code}>
+      <div className="flex h-[24px] items-center gap-1.5 rounded-[2px] px-1.5 hover:bg-white/5">
+        <button type="button" disabled={busy} className="flex min-w-0 flex-1 items-center gap-1.5 text-left" title="Open this project again, together with anyone who is in it" onClick={open}>
+          <span className="min-w-0 truncate text-white">{r.name}</span>
+          {r.hostKey && <Crown size={10} className="shrink-0 text-[#ffd166]" aria-label="You shared this project" />}
+          {r.locked && !r.password && <Lock size={10} className="shrink-0 text-fl-dim" aria-label="Has a password" />}
+          <span className="flex-1" />
+          <span className="shrink-0 text-[10px] text-fl-dim">{ago(r.at)}</span>
+          <span className="shrink-0 font-mono text-[10px] text-fl-dim">{showCode(r.code)}</span>
+        </button>
+        {r.password && (
+          <button type="button" className={icon} title="Password" aria-label="Password" onClick={() => setPassword(!password)}>
+            <KeyRound size={11} />
+          </button>
+        )}
+        {r.hostKey ? (
+          <button type="button" className={icon} title="Delete from the cloud..." aria-label="Delete from the cloud" onClick={() => void remove()}>
+            <Trash2 size={11} />
+          </button>
+        ) : (
+          <button type="button" className={icon} title={`Remove from this list${r.locked ? ' (you will need the password to open it again)' : ''}`} aria-label="Remove from this list" onClick={() => forgetRecent(r.code)}>
+            <X size={11} />
+          </button>
+        )}
+      </div>
+      {password && r.password && (
+        <div className="py-1 pl-4">
+          <Password value={r.password} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 function StartView() {
   const name = useProject((s) => s.project.name)
   const status = useCollab((s) => s.status)
   const error = useCollab((s) => s.error)
   const recent = useCollab((s) => s.recent)
+  const asking = useCollab((s) => s.askPassword)
   const [doing, setDoing] = useState<'host' | 'join' | null>(null)
   const [size, setSize] = useState<{ count: number; bytes: number; missing: number } | null>(null)
   const [text, setText] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [password, setPassword] = useState('')
   const code = parseCode(text)
+  const needsPassword = !!code && asking === code
   const busy = status === 'connecting'
   useEffect(() => void uploadSize().then(setSize, () => {}), [])
+  useEffect(() => () => useCollab.setState({ askPassword: null }), [])
 
   const start = async () => {
     setDoing('host')
-    await hostSession()
+    await hostSession(newPassword)
     setDoing(null)
   }
-  const join = async (c: string) => {
-    if (busy || !(await confirmUnsaved('joining the session'))) return
+  const join = async (c: string, pass = '') => {
+    // asked already when it turned out to need a password
+    if (busy || (!(asking === c && pass) && !(await confirmUnsaved('opening the live project')))) return
     setDoing('join')
-    if (!(await joinSession(c))) close()
+    const failed = await joinSession(c, pass)
+    if (!failed) close()
+    else if (useCollab.getState().askPassword === c) {
+      setText(showCode(c))
+      setPassword('')
+    }
     setDoing(null)
   }
   const box = 'flex min-w-0 flex-col gap-2 rounded-[3px] border border-[#262e32] bg-[#3a454b] p-2.5'
@@ -145,16 +245,26 @@ function StartView() {
           {error}
         </Note>
       )}
+      {recent.length > 0 && (
+        <section className={box}>
+          <h3 className="text-[12px] font-semibold text-white">Your live projects</h3>
+          <div className="-mx-1 flex max-h-[126px] flex-col gap-px overflow-y-auto">
+            {recent.map((r) => (
+              <RecentRow key={r.code} r={r} busy={busy} open={() => void join(r.code)} />
+            ))}
+          </div>
+        </section>
+      )}
       <div className="grid gap-2.5 sm:grid-cols-2">
         <section className={box}>
-          <h3 className="text-[12px] font-semibold text-white">Start a session</h3>
+          <h3 className="text-[12px] font-semibold text-white">Share this project</h3>
           <p className="leading-[1.5]">
-            Open <b className="text-white">{name}</b> to others. You get an invite code to send them.
+            Open <b className="text-white">{name}</b> to others. You get an invite code to send them. The same code opens the project again later, for you and for them.
           </p>
           <Note icon={<CloudUpload size={13} className="text-fl-orange" />}>
             <b className="text-white">Your project will be uploaded.</b> For this to work, the project
-            {size?.count ? ` and its ${size.count === 1 ? 'audio file' : `${size.count} audio files`} (${fmtBytes(size.bytes)})` : ''} must be stored on ArkaneDAW&apos;s cloud. Anyone with the code can open, change and download it. It is deleted when you
-            end the session, or after 30 days without anyone in it.
+            {size?.count ? ` and its ${size.count === 1 ? 'audio file' : `${size.count} audio files`} (${fmtBytes(size.bytes)})` : ''} must be stored on ArkaneDAW&apos;s cloud. Anyone with the code{newPassword.trim() ? ' and the password' : ''} can open,
+            change and download it. It stays there until you delete it, or until nobody has opened it for 30 days.
           </Note>
           {!!size?.missing && (
             <Note warn icon={<TriangleAlert size={13} />}>
@@ -162,51 +272,69 @@ function StartView() {
             </Note>
           )}
           <div className="flex-1" />
+          <label className="flex flex-col gap-1">
+            <span className="text-fl-dim">Password (optional)</span>
+            <input
+              className={cn(field, 'h-[26px] w-full')}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Anyone with the code can open it"
+              aria-label="Password for this project"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={LIMITS.password}
+            />
+            {newPassword.trim() && <span className="text-[10px] leading-[1.4] text-fl-dim">People enter it once on their computer. You can always look it up here.</span>}
+          </label>
           <button type="button" className={main} disabled={busy} onClick={() => void start()} data-primary>
             {doing === 'host' ? 'Uploading the project…' : 'Upload and get an invite code'}
           </button>
         </section>
         <section className={box}>
-          <h3 className="text-[12px] font-semibold text-white">Join a session</h3>
+          <h3 className="text-[12px] font-semibold text-white">Open with a code</h3>
           <p className="leading-[1.5]">Enter the code you were sent. The shared project opens in place of the one you have open, and audio you add to it is uploaded for the others.</p>
           <form
-            className="flex gap-1.5"
+            className="flex flex-col gap-1.5"
             onSubmit={(e) => {
               e.preventDefault()
-              if (code) void join(code)
+              if (code && (!needsPassword || password.trim())) void join(code, password)
             }}
           >
             <input
-              className={cn(field, 'h-[26px] min-w-0 flex-1 text-center font-mono text-[14px] uppercase tracking-[2px]')}
+              className={cn(field, 'h-[26px] w-full text-center font-mono text-[12px] uppercase tracking-[1px] placeholder:tracking-[1px]')}
               value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="XXXX-XXXX"
+              onChange={(e) => {
+                setText(e.target.value)
+                setPassword('')
+              }}
+              placeholder="XXXX-XXXX-XXXX-XXXX"
               aria-label="Invite code"
+              autoComplete="off"
               spellCheck={false}
-              maxLength={24}
+              maxLength={60}
             />
-            <button type="submit" className={main} disabled={!code || busy}>
-              {doing === 'join' ? 'Joining…' : 'Join'}
+            {needsPassword && (
+              <label className="flex flex-col gap-1">
+                <span className="leading-[1.4]">This project has a password. You only need to enter it once on this computer.</span>
+                <input
+                  key={asking}
+                  autoFocus
+                  type="password"
+                  className={cn(field, 'h-[26px] w-full')}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password"
+                  aria-label="Password"
+                  autoComplete="off"
+                  maxLength={LIMITS.password}
+                />
+              </label>
+            )}
+            <button type="submit" className={main} disabled={!code || busy || (needsPassword && !password.trim())}>
+              {doing === 'join' ? 'Opening…' : 'Open'}
             </button>
           </form>
-          {text.replace(/[^a-z0-9]/gi, '').length >= 8 && !code && <span className="text-[10px] text-[#ffb3ab]">That is not a valid code. Codes have 8 letters and numbers.</span>}
-          {recent.length > 0 && (
-            <div className="flex flex-col gap-px">
-              <span className="text-[10px] text-fl-dim">Recent sessions</span>
-              {recent.map((r) => (
-                <div key={r.code} className="group flex h-[22px] items-center gap-1.5 rounded-[2px] pl-1.5 hover:bg-white/5">
-                  <button type="button" disabled={busy} className="flex min-w-0 flex-1 items-center gap-1.5 text-left" title="Join again" onClick={() => void join(r.code)}>
-                    <span className="min-w-0 flex-1 truncate">{r.name}</span>
-                    {r.hostKey && <Crown size={10} className="shrink-0 text-[#ffd166]" aria-label="You host this session" />}
-                    <span className="shrink-0 font-mono text-[10px] text-fl-dim">{showCode(r.code)}</span>
-                  </button>
-                  <button type="button" className="grid h-[18px] w-[18px] shrink-0 place-items-center text-fl-dim hover:text-white" title="Remove from this list" onClick={() => forgetRecent(r.code)}>
-                    <X size={11} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+          {text.replace(/[^a-z0-9]/gi, '').length >= CODE_LENGTH && !code && <span className="text-[10px] text-[#ffb3ab]">That is not a valid code. Codes have {CODE_LENGTH} letters and numbers.</span>}
         </section>
       </div>
     </div>
@@ -214,23 +342,17 @@ function StartView() {
 }
 
 function CopyCode({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, copy] = useCopy(showCode(code))
   return (
     <div className="flex items-center gap-2">
-      <span className="select-text rounded-[3px] bg-fl-well px-3 py-1 font-mono text-[20px] tracking-[3px] text-[#e9f3ff] fl-inset" data-code>
+      <span className="select-text whitespace-nowrap rounded-[3px] bg-fl-well px-3 font-mono text-[15px] leading-[26px] tracking-[1px] text-[#e9f3ff] fl-inset" data-code>
         {showCode(code)}
       </span>
       <button
         type="button"
         data-primary
-        onClick={() =>
-          void copyText(showCode(code)).then((ok) => {
-            if (!ok) return
-            setCopied(true)
-            setTimeout(() => setCopied(false), 1500)
-          })
-        }
-        className="flex h-[26px] items-center gap-1.5 rounded-[3px] border border-[#1e2427] bg-fl-orange px-3 font-semibold text-[#1b1f22] fl-bevel hover:brightness-110"
+        onClick={copy}
+        className="flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-[3px] border border-[#1e2427] bg-fl-orange px-3 font-semibold text-[#1b1f22] fl-bevel hover:brightness-110"
       >
         {copied ? <Check size={12} /> : <Copy size={12} />}
         {copied ? 'Copied' : 'Copy the code'}
@@ -289,6 +411,7 @@ function useMissing(): string[] {
 
 function LiveView() {
   const code = useCollab((s) => s.code)!
+  const mine = useCollab((s) => s.recent.find((r) => r.code === s.code))
   const you = useCollab((s) => s.you)
   const others = useCollab((s) => s.others)
   const ping = useCollab((s) => s.ping)
@@ -299,8 +422,17 @@ function LiveView() {
   return (
     <div className="flex flex-col gap-3 p-1">
       <div className="flex flex-col gap-1.5">
-        <span>Send this code to the people you want here:</span>
+        <span>Send this code to the people you want here. It also opens the project again later:</span>
         <CopyCode code={code} />
+        {mine?.password ? (
+          <Password value={mine.password} />
+        ) : (
+          mine?.locked && (
+            <span className="flex items-center gap-1.5 text-fl-dim">
+              <Lock size={11} /> New people also need the password. {you?.host ? '' : 'The host can look it up here.'}
+            </span>
+          )
+        )}
       </div>
       <div className="flex flex-col gap-0.5">
         <div className="flex items-center text-[10px] text-fl-dim">
@@ -340,22 +472,10 @@ function LiveView() {
 }
 
 function LiveFooter() {
-  const you = useCollab((s) => s.you)
   const leave = () => {
     leaveSession()
     close()
-    useUI.getState().setHint('You left the session. The project is still open here.')
-  }
-  const end = async () => {
-    const ok = await confirmAction({
-      title: 'End the session',
-      message: 'End the session for everyone and delete the project from the cloud?',
-      detail: 'This cannot be undone. The project stays open for everyone who is here now, so they can save a copy.',
-      confirmLabel: 'End session'
-    })
-    if (!ok) return
-    endSession()
-    close()
+    useUI.getState().setHint('You left the session. Open the live project again any time under Live Collaboration.')
   }
   return (
     <>
@@ -365,8 +485,7 @@ function LiveFooter() {
         </button>
       )}
       <div className="flex-1" />
-      {you?.host && <DlgButton onClick={() => void end()}>End for everyone...</DlgButton>}
-      <DlgButton onClick={leave} title="The session goes on for the others. You can come back with the same code.">
+      <DlgButton onClick={leave} title="The project stays in the cloud. Come back any time from this window or with the code.">
         Leave
       </DlgButton>
       <DlgButton onClick={close}>Close</DlgButton>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Plus, Ruler } from 'lucide-react'
 import { cursorAnchor } from '@/collab/cursors'
-import { ChannelMark } from '@/collab/marks'
+import { ChannelMark, ChannelTags } from '@/collab/marks'
 import { MdiWindow } from '@/shell/MdiWindow'
 import { useProject } from '@/store/project'
 import { useUI } from '@/store/ui'
@@ -333,7 +333,7 @@ function ChannelRow({ ch, notes, steps, stepsPerBeat, selected, patternId, onSel
             />
           ) : (
             <button
-              className={cn('h-[20px] w-[110px] truncate rounded-[3px] border border-[#1d2326] px-1.5 text-left text-[11px] fl-bevel', selected ? 'text-white' : 'text-[#d7dee1]')}
+              className={cn('flex h-[20px] w-[110px] items-center gap-1 rounded-[3px] border border-[#1d2326] px-1.5 text-left text-[11px] fl-bevel', selected ? 'text-white' : 'text-[#d7dee1]')}
               style={{ background: `linear-gradient(${ch.color}, ${ch.color}cc)` }}
               onClick={(e) => {
                 if (e.ctrlKey || e.shiftKey) onSelect(ch.id, e)
@@ -355,7 +355,8 @@ function ChannelRow({ ch, notes, steps, stepsPerBeat, selected, patternId, onSel
                 }
               }}
             >
-              {ch.name}
+              <span className="min-w-0 flex-1 truncate">{ch.name}</span>
+              <ChannelTags id={ch.id} />
             </button>
           )}
         </ContextMenuTrigger>

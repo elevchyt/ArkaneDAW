@@ -12,7 +12,7 @@ import type { Project } from '../store/types'
 import { receiveCursor, resetCursors, trackCursor } from './cursors'
 import { setFileSession, syncFiles } from './files'
 import { stripProject } from './ops'
-import { PROTOCOL, showCode, type ClientMessage, type Person, type Presence, type ServerMessage } from './protocol'
+import { PROTOCOL, type ClientMessage, type DeleteReply, type Person, type Presence, type ServerMessage } from './protocol'
 import { COLOR_KEY, NAME_KEY, RECENT_KEY, remember, useCollab, type ChatLine, type RecentSession } from './store'
 import { SyncDoc } from './sync'
 
@@ -41,6 +41,8 @@ interface Live {
   base: string
   code: string
   hostKey?: string
+  token: string
+  name: string
   doc: SyncDoc<Project>
   loads: number
 }
@@ -66,7 +68,7 @@ const send = (m: ClientMessage): void => {
 
 // ── start / join / leave ──────────────────────────────────────────────────────
 /** Upload the open project and open it to others. Resolves with an error text, or null when live. */
-export async function hostSession(): Promise<string | null> {
+export async function hostSession(password = ''): Promise<string | null> {
   if (useCollab.getState().status !== 'off') return null
   const { flushVstStates } = await import('../audio/vst')
   await flushVstStates().catch(() => {})
@@ -75,14 +77,17 @@ export async function hostSession(): Promise<string | null> {
   if (p.samples.some((s) => s.file)) useProject.setState({ project: { ...p, samples: p.samples.map(({ file: _, ...s }) => s) } })
   // what goes up is what we keep working on: edits made while it uploads are sent right after
   const project = useProject.getState().project
-  return first({ t: 'host', v: PROTOCOL, person: ME, ...profile(), project: stripProject(project) }, project)
+  return first({ t: 'host', v: PROTOCOL, person: ME, ...profile(), project: stripProject(project), password: password.trim() || undefined }, project)
 }
 
-/** Open someone's session in place of the current project (ask about unsaved changes first). */
-export function joinSession(code: string): Promise<string | null> {
+/**
+ * Open a live project in place of the current one (ask about unsaved changes first): someone's invite, or one of ours
+ * again. The password is only needed the first time on this computer; `askPassword` says when.
+ */
+export function joinSession(code: string, password = ''): Promise<string | null> {
   if (useCollab.getState().status !== 'off') return Promise.resolve(null)
-  const hostKey = useCollab.getState().recent.find((r) => r.code === code)?.hostKey
-  return first({ t: 'join', v: PROTOCOL, code, person: ME, ...profile(), hostKey }, null)
+  const known = useCollab.getState().recent.find((r) => r.code === code)
+  return first({ t: 'join', v: PROTOCOL, code, person: ME, ...profile(), hostKey: known?.hostKey, token: known?.token, password: password.trim() || undefined }, null)
 }
 
 const profile = (): { name: string; color: string } => {
@@ -90,9 +95,9 @@ const profile = (): { name: string; color: string } => {
   return { name: name.trim() || 'Guest', color }
 }
 
-function first(hello: ClientMessage, project: Project | null): Promise<string | null> {
+function first(hello: Extract<ClientMessage, { t: 'host' | 'join' }>, project: Project | null): Promise<string | null> {
   const base = serverUrl()
-  set({ status: 'connecting', error: null })
+  set({ status: 'connecting', error: null, askPassword: null })
   return new Promise((resolve) => {
     let settled = false
     const done = (error: string | null) => {
@@ -115,9 +120,13 @@ function first(hello: ClientMessage, project: Project | null): Promise<string | 
         hello,
         (m) => {
           if (settled) return
-          if (m.t === 'error') return done(m.message)
+          if (m.t === 'error') {
+            done(m.message)
+            if (m.code === 'password' && hello.t === 'join') set({ askPassword: hello.code, error: hello.password ? m.message : null })
+            return
+          }
           if (m.t !== 'welcome') return
-          begin(base, m, project)
+          begin(base, m, project, hello.t === 'host' ? hello.password : undefined)
           done(null)
         },
         // never got through (the server may be restarting): nothing was sent yet, so trying again is safe
@@ -128,7 +137,7 @@ function first(hello: ClientMessage, project: Project | null): Promise<string | 
   })
 }
 
-function begin(base: string, m: Extract<ServerMessage, { t: 'welcome' }>, mine: Project | null): void {
+function begin(base: string, m: Extract<ServerMessage, { t: 'welcome' }>, mine: Project | null, password?: string): void {
   if (!mine) {
     const project = migrate(m.project)
     useTransport.getState().set({ playing: false, paused: false, startTick: 0 })
@@ -137,14 +146,14 @@ function begin(base: string, m: Extract<ServerMessage, { t: 'welcome' }>, mine: 
     mine = project
   }
   useProject.getState().setShared(true)
-  live = { base, code: m.code, hostKey: m.hostKey, doc: new SyncDoc(mine, m.rev), loads: useProject.getState().loads }
+  live = { base, code: m.code, hostKey: m.hostKey, token: m.token, name: mine.name, doc: new SyncDoc(mine, m.rev), loads: useProject.getState().loads }
   set({ code: m.code, chat: m.chat, unread: 0, chatOpen: false, unsaved: 0 })
-  addRecent({ code: m.code, name: mine.name, at: Date.now(), hostKey: m.hostKey })
+  addRecent({ code: m.code, name: mine.name, at: Date.now(), hostKey: m.hostKey, token: m.token, locked: m.locked, password })
   welcomed(m)
   onProject(useProject.getState())
 }
 
-/** Stop taking part. The project stays open here, as it is; the session goes on for the others. */
+/** Stop taking part. The project stays open here, as it is; the one in the cloud stays too, for everyone to open again. */
 export function leaveSession(): void {
   flush()
   const s = ws
@@ -152,13 +161,18 @@ export function leaveSession(): void {
   s?.close(1000)
 }
 
-/** Host only: close the session for everyone and delete its cloud copy. */
-export function endSession(): void {
-  const code = live?.code
-  flush()
-  send({ t: 'end' })
-  stop()
-  if (code) forgetRecent(code)
+/** Host only: remove a project and its audio from the cloud. Refused while anyone has it open. */
+export async function deleteLiveProject(r: RecentSession): Promise<string | null> {
+  if (!r.hostKey) return 'Only the person who shared this project can delete it.'
+  try {
+    const res = await fetch(`${serverUrl()}/delete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: r.code, hostKey: r.hostKey }) })
+    const reply = (await res.json()) as DeleteReply
+    if (!reply.ok) return reply.error ?? 'The project could not be deleted.'
+  } catch {
+    return 'Could not reach the collaboration service. Check your internet connection and try again.'
+  }
+  forgetRecent(r.code)
+  return null
 }
 
 function stop(): void {
@@ -217,15 +231,15 @@ function reconnect(): void {
   if (!l) return
   // keep the colour we were given, or the first to come back could take someone else's
   const color = useCollab.getState().you?.color ?? profile().color
-  const hello: ClientMessage = { t: 'join', v: PROTOCOL, code: l.code, person: ME, ...profile(), color, rev: l.doc.rev, hostKey: l.hostKey }
+  const hello: ClientMessage = { t: 'join', v: PROTOCOL, code: l.code, person: ME, ...profile(), color, rev: l.doc.rev, hostKey: l.hostKey, token: l.token }
   connect(
     l.base,
     hello,
     (m) => {
       if (live !== l) return
       if (m.t === 'error') {
-        if (m.code === 'no-session') return gone('The session has ended. The project is still open here: save a local copy to keep it.')
-        if (m.code === 'version') return gone(m.message)
+        if (m.code === 'no-session') return gone('This project is not in the cloud any more. It is still open here: save it to keep it.')
+        if (m.code === 'version' || m.code === 'password') return gone(m.message)
         return ws?.close() // busy, full: keep trying
       }
       if (m.t !== 'welcome') return
@@ -256,10 +270,8 @@ function welcomed(m: Extract<ServerMessage, { t: 'welcome' }>): void {
 
 function gone(message: string): void {
   const s = ws
-  const code = live?.code
   stop()
   s?.close()
-  if (code) forgetRecent(code)
   set({ error: message, dialog: true })
 }
 
@@ -296,8 +308,6 @@ function receive(m: ServerMessage): void {
       return set((s) => ({ chat: [...s.chat, m.m].slice(-400), unread: s.chatOpen || m.m.by === ME ? s.unread : s.unread + 1 }))
     case 'pong':
       return set({ ping: Math.round(performance.now() - m.at) })
-    case 'ended':
-      return gone('The host ended the session. The project is still open here: save a local copy to keep it.')
     case 'error':
       if (m.code === 'bad') console.error('[collab]', m.message)
       return
@@ -315,6 +325,7 @@ function show(): void {
     applying = false
     keepUiValid(project, l.doc.view)
     if (project.samples !== l.doc.view.samples) syncFiles()
+    keepName(l.doc.view.name)
   }
   if (useCollab.getState().unsaved !== l.doc.unsaved) set({ unsaved: l.doc.unsaved })
 }
@@ -342,6 +353,7 @@ function onProject(s: ReturnType<typeof useProject.getState>): void {
   const samples = l.doc.view.samples
   if (!l.doc.local(s.project)) return
   if (samples !== s.project.samples) syncFiles()
+  keepName(s.project.name)
   set({ unsaved: l.doc.unsaved })
   if (sendTimer) return
   const wait = SEND_MS - (performance.now() - lastSend)
@@ -401,9 +413,22 @@ export function setProfile(p: { name?: string; color?: string }): void {
   if (ready) send({ t: 'me', ...p })
 }
 
+const KEEP = 50
 function addRecent(r: RecentSession): void {
-  const old = useCollab.getState().recent.find((x) => x.code === r.code)
-  const recent = [{ ...r, hostKey: r.hostKey ?? old?.hostKey }, ...useCollab.getState().recent.filter((x) => x.code !== r.code)].slice(0, 6)
+  const { recent } = useCollab.getState()
+  const old = recent.find((x) => x.code === r.code)
+  const rest = recent.filter((x) => x.code !== r.code)
+  // our own are never dropped: this list is the only place with the key and the password
+  let room = KEEP
+  const next = [{ ...r, hostKey: r.hostKey ?? old?.hostKey, password: r.password ?? old?.password }, ...rest].filter((x) => room-- > 0 || x.hostKey)
+  remember(RECENT_KEY, next)
+  set({ recent: next })
+}
+/** The list of live projects shows the current name. */
+function keepName(name: string): void {
+  if (!live || live.name === name) return
+  live.name = name
+  const recent = useCollab.getState().recent.map((r) => (r.code === live!.code ? { ...r, name } : r))
   remember(RECENT_KEY, recent)
   set({ recent })
 }
@@ -430,8 +455,6 @@ export function goToPerson(p: Person): void {
     return void import('../windows/plugin/open').then((m) => (plugin ? m.openChannelPlugin(plugin[1]) : m.openFxPlugin(Number(fx![1]), Number(fx![2]))))
   if (ui.windows[at.win]) ui.openWindow(at.win)
 }
-
-export const inviteText = (code: string): string => showCode(code)
 
 /** Started once from App. */
 export function startCollab(): () => void {

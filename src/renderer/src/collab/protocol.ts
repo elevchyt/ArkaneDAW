@@ -11,14 +11,16 @@ export const LIMITS = {
   people: 12,
   chatText: 1000,
   chatHistory: 200,
-  name: 24
+  name: 24,
+  password: 64
 }
 
 /** Audio files that can be shared (what the app can decode). */
 export const AUDIO_EXTS = ['wav', 'mp3', 'ogg', 'flac', 'aif', 'aiff', 'm4a', 'opus', 'webm']
 
 /** One colour per person in a session, handed out by the server so no two people share one. */
-export const PERSON_COLORS = ['#ff7a59', '#4cc9f0', '#c77dff', '#80ed99', '#ffd166', '#ff70a6', '#5b8def', '#2ec4b6', '#f4978e', '#b8e04a', '#e0aaff', '#9ad1d4']
+// no reds, oranges or light pinks: they look like the user's own selection (#ff8a8a) or an active button
+export const PERSON_COLORS = ['#4cc9f0', '#c77dff', '#80ed99', '#ffd166', '#ff5fd2', '#5b8def', '#2ec4b6', '#b8e04a', '#e0aaff', '#9ad1d4', '#c9a27a', '#f1f4f5']
 
 export interface Person {
   id: string
@@ -57,14 +59,16 @@ export interface Batch {
 }
 
 export type ClientMessage =
-  | { t: 'host'; v: number; person: string; name: string; color?: string; project: unknown }
-  /** rev: what this client already has, to catch up without a full download; hostKey: proves it started the session */
-  | { t: 'join'; v: number; code: string; person: string; name: string; color?: string; rev?: number; hostKey?: string }
+  | { t: 'host'; v: number; person: string; name: string; color?: string; project: unknown; password?: string }
+  /**
+   * rev: what this client already has, to catch up without a full download; hostKey: proves it started the session;
+   * token: from an earlier `welcome`, so someone who got in once isn't asked for the password again
+   */
+  | { t: 'join'; v: number; code: string; person: string; name: string; color?: string; rev?: number; hostKey?: string; token?: string; password?: string }
   | { t: 'op'; seq: number; ops: Op[] }
   | { t: 'pres'; p: Partial<Presence> }
   | { t: 'me'; name?: string; color?: string }
   | { t: 'chat'; text: string }
-  | { t: 'end' }
   | { t: 'ping'; at: number }
 
 export type ServerMessage =
@@ -78,10 +82,12 @@ export type ServerMessage =
       rev: number
       /** last batch of yours the server has saved */
       seq: number
-      /** secret for file transfers */
+      /** secret for file transfers and for coming back without the password */
       token: string
-      /** only to the person who started the session: lets them end it, also after a restart */
+      /** only to the person who started the session: opens it without the password and can delete it from the cloud */
       hostKey?: string
+      /** new people need a password */
+      locked: boolean
       /** the whole project, or … */
       project?: unknown
       /** … only what changed since the rev you had */
@@ -92,20 +98,24 @@ export type ServerMessage =
   | { t: 'people'; people: Person[] }
   | { t: 'pres'; id: string; p: Partial<Presence> }
   | { t: 'chat'; m: ChatMessage }
-  | { t: 'ended' } // the host closed the session for everyone
-  | { t: 'error'; code: 'no-session' | 'full' | 'version' | 'busy' | 'too-big' | 'bad' | 'replaced'; message: string }
+  | { t: 'error'; code: 'no-session' | 'password' | 'full' | 'version' | 'busy' | 'too-big' | 'bad' | 'replaced'; message: string }
   | { t: 'pong'; at: number }
 
 /** POST /files { code, token, op, hash, ext } → where to send / fetch an audio file. */
 export type FileRequest = { code: string; token: string; op: 'put' | 'get' | 'done'; hash: string; ext: string; size?: number }
 export type FileReply = { url?: string; have?: boolean; error?: string }
 
+/** POST /delete: the host removes the project and its audio from the cloud (only while nobody has it open). */
+export type DeleteRequest = { code: string; hostKey: string }
+export type DeleteReply = { ok?: boolean; error?: string }
+
 /** Codes read well aloud: no 0/O, 1/I/L, U. */
 export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ'
-export const CODE_LENGTH = 8
+/** The code is the project's lasting address, so it is long enough that nobody can guess one (78 bits). */
+export const CODE_LENGTH = 16
 /** What someone typed or pasted → the bare code, or null. */
 export function parseCode(text: string): string | null {
   const c = text.toUpperCase().replace(/[^A-Z0-9]/g, '')
   return c.length === CODE_LENGTH && [...c].every((x) => CODE_ALPHABET.includes(x)) ? c : null
 }
-export const showCode = (code: string): string => `${code.slice(0, 4)}-${code.slice(4)}`
+export const showCode = (code: string): string => code.replace(/(.{4})(?=.)/g, '$1-')
