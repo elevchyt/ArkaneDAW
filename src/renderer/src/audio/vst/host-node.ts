@@ -14,7 +14,7 @@ import { getProject, editProject } from '../../store/project'
 import { useTransport, playhead } from '../../store/transport'
 import { getEngine } from '../transport'
 import { host } from '../../platform'
-import { parsePluginId } from './ids'
+import { localPluginRef } from './catalog'
 import { childProcess, loadAddon, nativeStatus, sidecarPath, type BridgeAddon } from './native'
 import { SidecarProcess, describeExit, type VstParamInfo, type VstPluginInfo } from './sidecar'
 import { requireDependency } from '../../system/deps'
@@ -116,6 +116,8 @@ export class VstHostNode implements PluginHostNode {
   private subscribers = new Set<() => void>()
   private lastStateB64: string | null = null
   private lastData: unknown = undefined
+  /** when a state from the project (preset, undo, someone else's edit) was last loaded into the plugin */
+  private stateSetAt = -Infinity
   private captureTimer: ReturnType<typeof setTimeout> | null = null
   private passthrough = false
   private cachedSnap: VstSnapshot | null = null
@@ -139,7 +141,7 @@ export class VstHostNode implements PluginHostNode {
 
   // ── lifecycle ──────────────────────────────────────────────────────────────
   private async init(state: PluginInstanceState): Promise<void> {
-    const ref = parsePluginId(state.pluginId)
+    const ref = localPluginRef(state.pluginId)
     if (!ref) return this.fail('error', `Invalid plugin id ${state.pluginId}`)
     const ns = await nativeStatus()
     if (!ns.available) {
@@ -214,7 +216,7 @@ export class VstHostNode implements PluginHostNode {
     const cp = childProcess()!
     const { id, shm } = this.addon!.open(this.i32!)
     this.addonId = id
-    const ref = parsePluginId(this.pluginId)!
+    const ref = localPluginRef(this.pluginId)!
     const proc = new SidecarProcess((cmd, args) => cp.spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] }), {
       exe: this.exe,
       format: ref.format,
@@ -403,6 +405,7 @@ export class VstHostNode implements PluginHostNode {
     if (!isVstState(data) || data.state === this.lastStateB64) return
     this.lastStateB64 = data.state
     if (this.status !== 'running' || !this.proc) return
+    this.stateSetAt = performance.now()
     void this.proc.call('setState', { data: data.state }).then(
       () => this.refreshValues(),
       (e) => console.warn('[vst] setState failed', e)
@@ -548,6 +551,9 @@ export class VstHostNode implements PluginHostNode {
     }
     if (data === this.lastStateB64 || this.disposed) return
     this.lastStateB64 = data
+    // Loading a state makes many plugins report a change of their own. Writing that back would bounce between the
+    // people in a live session forever, each one's plugin answering the other's.
+    if (!this.editorOpen && performance.now() - this.stateSetAt < 4000) return
     const value: VstStateData = { format: 'arkane-vst', version: 1, state: data }
     this.lastData = value
     writeBack(this, value)

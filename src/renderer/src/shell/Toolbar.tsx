@@ -14,7 +14,6 @@ import {
   Plus,
   SlidersVertical,
   Square,
-  Timer,
   Repeat,
   Hourglass,
   Keyboard,
@@ -38,6 +37,9 @@ import { WindowControls } from './WindowControls'
 import { UpdateIndicator } from '@/system/UpdateDialog'
 import { openPianoRoll } from '@/windows/pianoroll/open'
 import { togglePluginPicker } from './PluginPicker'
+import { cursorAnchor } from '@/collab/cursors'
+import { LiveButton } from '@/collab/LiveButton'
+import { SaveState } from '@/collab/SaveState'
 
 function Btn({ active, onClick, title, children, className, color }: { active?: boolean; onClick?: (e: React.MouseEvent) => void; title: string; children: React.ReactNode; className?: string; color?: string }) {
   const setHint = useUI((s) => s.setHint)
@@ -260,6 +262,47 @@ function useLiveTempo(): number {
   return tempo
 }
 
+/** Wind-up metronome: tapered case, weighted pendulum. */
+function MetronomeIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M5.3 1.2 H8.7 L11.4 12.8 H2.6 Z" strokeWidth="1.2" />
+      <path d="M3.3 9.9 H10.7" strokeWidth="1.1" />
+      <path d="M7 9.7 L11.6 2.6" strokeWidth="1.2" />
+      <path d="M9.1 4.5 L10.9 5.7" strokeWidth="2.1" />
+    </svg>
+  )
+}
+
+/** Sits in the tempo box, so it must not start a tempo drag or open its menu. */
+function MetronomeButton() {
+  const on = useTransport((s) => s.metronome)
+  const title = `Metronome ${on ? 'on' : 'off'} (Ctrl+M)`
+  return (
+    <button
+      title={title}
+      aria-label="Metronome"
+      aria-pressed={on}
+      onMouseEnter={() => useUI.getState().setHint(title)}
+      onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+      onClick={() => {
+        useTransport.getState().set({ metronome: !on })
+        useUI.getState().setHint(`Metronome ${on ? 'off' : 'on'} (Ctrl+M)`)
+      }}
+      className={cn(
+        'absolute bottom-[3px] left-[3px] grid h-[19px] w-[21px] cursor-pointer place-items-center rounded-[3px] border border-[#161b1e]',
+        on ? 'bg-fl-orange text-[#1b1f22] shadow-[0_0_5px_rgba(255,150,50,.45)]' : 'bg-[#3a454b] text-[#b9c5cb] fl-bevel hover:bg-[#4a575e] hover:text-white'
+      )}
+    >
+      <MetronomeIcon />
+    </button>
+  )
+}
+
 function TempoDisplay() {
   const tempo = useProject((s) => s.project.tempo)
   const shown = useLiveTempo()
@@ -271,7 +314,7 @@ function TempoDisplay() {
     <Popover open={dialog} onOpenChange={setDialog}>
       <PopoverAnchor asChild>
         <div
-          className="flex h-[34px] w-[74px] cursor-ns-resize flex-col items-end justify-center rounded-[3px] bg-fl-well px-1.5 fl-inset"
+          className="relative flex h-[34px] w-[94px] shrink-0 cursor-ns-resize flex-col items-end justify-center rounded-[3px] bg-fl-well px-1.5 fl-inset"
           onMouseEnter={() => setHint(`Tempo: ${tempo.toFixed(3)} BPM, ${timeSig[0]}/${timeSig[1]} – drag or wheel, right-click to type tempo and time signature`)}
           onContextMenu={(e) => {
             e.preventDefault()
@@ -307,6 +350,7 @@ function TempoDisplay() {
           <span className="text-[8px] uppercase tracking-wider text-fl-dim">
             {timeSig[0] !== 4 || timeSig[1] !== 4 ? `${timeSig[0]}/${timeSig[1]} · ` : ''}tempo
           </span>
+          <MetronomeButton />
         </div>
       </PopoverAnchor>
       <PopoverContent side="bottom" align="start" className="z-[1000] w-[200px] rounded-[3px] border-[#1d2326] bg-[#353f44] p-2 text-fl-text shadow-[0_6px_18px_rgba(0,0,0,.6)]" onOpenAutoFocus={(e) => e.preventDefault()}>
@@ -388,7 +432,7 @@ function Monitor() {
     draw()
     return () => cancelAnimationFrame(raf)
   }, [])
-  return <canvas ref={canvas} width={110} height={34} className="rounded-[3px] fl-inset" title="Master output" />
+  return <canvas ref={canvas} width={110} height={34} className="h-[34px] w-[110px] min-w-[20px] !shrink rounded-[3px] fl-inset" title="Master output" />
 }
 
 function PeakMeter() {
@@ -411,7 +455,8 @@ function PeakMeter() {
     return () => cancelAnimationFrame(raf)
   }, [])
   return (
-    <div className="flex h-[34px] w-[60px] flex-col justify-center gap-1 rounded-[3px] bg-fl-well px-1 fl-inset" title="Master peak">
+    // makes room on smaller windows (the monitor next to it shows the same signal)
+    <div className="flex h-[34px] w-[60px] max-[1519px]:hidden flex-col justify-center gap-1 rounded-[3px] bg-fl-well px-1 fl-inset" title="Master peak">
       {[l, r].map((ref, i) => (
         <div key={i} className="h-[6px] w-full overflow-hidden rounded-[1px] bg-[#252c30]">
           <div ref={ref} className="h-full bg-gradient-to-r from-[#5fd13b] via-[#e3e34a] to-[#ff5d55]" style={{ width: 0 }} />
@@ -433,7 +478,7 @@ function CpuMem() {
     return () => clearInterval(id)
   }, [])
   return (
-    <div className="flex h-[34px] flex-col justify-center rounded-[3px] bg-fl-well px-1.5 font-mono text-[10px] leading-tight text-[#9fb2bd] fl-inset" title="CPU / memory">
+    <div className="flex h-[34px] max-[1399px]:hidden flex-col justify-center rounded-[3px] bg-fl-well px-1.5 font-mono text-[10px] leading-tight text-[#9fb2bd] fl-inset" title="CPU / memory">
       <span>{Math.round(s.mem)} MB</span>
       <span className="flex items-center gap-1">
         <span className="inline-block h-1 w-8 overflow-hidden rounded-[1px] bg-[#252c30]">
@@ -460,10 +505,7 @@ function RecordingToggles() {
   const t = useTransport()
   const typing = useUI((s) => s.typingKeyboard)
   return (
-    <div className="grid grid-cols-3 gap-px">
-      <Btn title="Metronome (Ctrl+M)" active={t.metronome} onClick={() => t.set({ metronome: !t.metronome })} className="h-[17px] w-[22px]">
-        <Timer size={11} />
-      </Btn>
+    <div className="grid shrink-0 grid-cols-3 gap-px">
       <Btn title="Wait for input to start recording (Ctrl+I)" active={t.waitForInput} onClick={() => t.set({ waitForInput: !t.waitForInput })} className="h-[17px] w-[22px]">
         <Hourglass size={11} />
       </Btn>
@@ -531,6 +573,7 @@ function WindowButtons() {
       <Btn title="Audio editor / recorder" onClick={() => ui.set({ hint: 'Audio clips: drag audio into the playlist' })}>
         <AudioWaveform size={14} />
       </Btn>
+      <LiveButton />
     </div>
   )
 }
@@ -545,7 +588,7 @@ export function Toolbar() {
   const name = useProject((s) => s.project.name)
   const dirty = useProject((s) => s.dirty)
   return (
-    <div className="flex h-[62px] shrink-0 items-stretch gap-2 border-b border-[#14191b] bg-gradient-to-b from-[#435056] to-[#363f44] px-1.5 py-1" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+    <div className="flex h-[62px] shrink-0 items-stretch gap-2 border-b border-[#14191b] bg-gradient-to-b from-[#435056] to-[#363f44] px-1.5 py-1" {...cursorAnchor('toolbar', true)} style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
       <div className="flex w-[336px] shrink-0 flex-col justify-between" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
         <div className="flex items-center gap-1">
           <img src="/icon.svg" alt="" className="h-4 w-4 shrink-0" draggable={false} />
@@ -553,10 +596,12 @@ export function Toolbar() {
         </div>
         <div className="flex items-center gap-1">
           <span className="truncate text-[10px] text-fl-dim">{name}{dirty ? ' *' : ''}</span>
+          <SaveState />
         </div>
         <HintBar />
       </div>
-      <div className="flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+      {/* on small windows only the monitor gives way */}
+      <div className="flex min-w-0 items-center gap-2 [&>*]:shrink-0" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
         <MasterKnobs />
         <PatSong />
         <TransportButtons />
@@ -567,7 +612,7 @@ export function Toolbar() {
         <CpuMem />
         <RecordingToggles />
       </div>
-      <div className="flex flex-col justify-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+      <div className="flex shrink-0 flex-col justify-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
         <div className="flex items-center gap-1">
           <SnapSelector />
         </div>

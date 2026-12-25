@@ -1,5 +1,7 @@
 // Piano roll engine: one canvas, region-based hit testing, preview-while-dragging editing
 // (one drag = one undo step), cached base layer + per-frame playhead overlay.
+import { cursorSurface } from '@/collab/cursors'
+import { applyOps, diffAt } from '@/collab/ops'
 import { getProject, useProject } from '@/store/project'
 import { useUI } from '@/store/ui'
 import { playhead, useTransport } from '@/store/transport'
@@ -67,6 +69,12 @@ type Drag =
 
 let clipboard: Note[] = []
 
+/** `mine` (made from `base`) applied on top of `cur`. */
+function mergeNotes(base: Note[], mine: Note[], cur: Note[]): Note[] {
+  const root = { patterns: [{ id: 'p', notes: { c: cur } }] }
+  return applyOps(root, diffAt(['patterns', 'p', 'notes', 'c'], base, mine)).patterns[0].notes.c ?? []
+}
+
 // ── audio helpers ────────────────────────────────────────────────────────────
 function noteOnAsync(channelId: string, key: number, vel: number, extra: Partial<Note> = {}): Promise<number | null> {
   return initAudio()
@@ -129,7 +137,16 @@ export class PianoRollController {
   sel = new Set<string>()
   timeSel: { start: number; end: number } | null = null
   template: Template = { len: null, vel: 100 / 128, pan: 0, rel: 0.5, fine: 0, modX: 0.5, modY: 0.5 }
-  private preview: Note[] | null = null
+  /** Working copy during a drag, and the stored notes it started from. */
+  private _preview: Note[] | null = null
+  private previewBase: Note[] = EMPTY
+  private get preview(): Note[] | null {
+    return this._preview
+  }
+  private set preview(v: Note[] | null) {
+    if (v && !this._preview) this.previewBase = this.storeNotes()
+    this._preview = v
+  }
   private drag: Drag | null = null
   private hover: { x: number; y: number } | null = null
   private pressedKey: number | null = null
@@ -195,6 +212,25 @@ export class PianoRollController {
     const onWheel = (e: WheelEvent) => this.onWheel(e)
     canvas.addEventListener('wheel', onWheel, { passive: false })
     this.unsubs.push(() => canvas.removeEventListener('wheel', onWheel))
+    // live session, others' pointers: x = ticks, y = key + how far down its row; only among people on the same notes
+    this.unsubs.push(
+      cursorSurface('notes', {
+        el: () => this.canvas,
+        toDoc: ({ x, y }) => {
+          if (this.region(x, y) !== 'grid' || !this.rows.length) return null
+          const { patternId, channelId } = this.info()
+          const row = this.contentY(y) / this.view.rowH
+          return { x: this.tickAt(x), y: this.keyAt(y) + Math.min(0.999, Math.max(0, row - Math.floor(row))), c: `${patternId}|${channelId}` }
+        },
+        toScreen: ({ x, y, c }) => {
+          const { patternId, channelId } = this.info()
+          if (c !== `${patternId}|${channelId}`) return null
+          const key = Math.floor(y)
+          const at = { x: this.xOf(x), y: this.yOf(key) + (y - key) * this.view.rowH }
+          return this.region(at.x, at.y) === 'grid' ? at : null
+        }
+      })
+    )
     this.invalidate()
   }
 
@@ -269,11 +305,15 @@ export class PianoRollController {
 
   /** Commit the working copy as one undo step. */
   private commit(label: string, notes = this.preview): void {
+    const base = this._preview ? this.previewBase : this.storeNotes()
     this.preview = null
     if (!notes) return
     const { patternId, channelId } = this.info()
     if (!channelId || !patternId) return
-    if (notes === this.storeNotes()) return
+    const cur = this.storeNotes()
+    if (notes === cur) return
+    // live session: someone else changed these notes during the drag → write only what the drag changed
+    if (base !== cur) notes = mergeNotes(base, notes, cur)
     setPatternNotes(patternId, channelId, ops.sortNotes(notes), label)
     this.invalidate()
   }

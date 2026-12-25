@@ -50,9 +50,57 @@ export async function saveProjectTo(path: string): Promise<void> {
   const text = `${JSON.stringify(out, null, 1)}\n`
   await host.fsp.writeFile(path, text)
   noteSynced(path, text)
-  useProject.setState({ project: { ...getProject(), samples, name: out.name } })
+  // others may have edited in the meantime (live session): only the saved samples' paths change
+  const saved = new Map(samples.map((s) => [s.id, s]))
+  const now = getProject()
+  useProject.setState({
+    project: { ...now, name: now.name === 'Untitled' ? out.name : now.name, samples: now.samples.map((s) => ({ ...s, path: saved.get(s.id)?.path ?? s.path, embedded: saved.get(s.id)?.embedded ?? s.embedded })) }
+  })
   useProject.getState().markSaved(path)
   addRecent(path)
+}
+
+/**
+ * FILE › Save a local copy (live session): the project as it is now plus all its audio, in a folder of its own, so
+ * it opens without the cloud. The session and the open project are left as they are. Returns the path, or null.
+ */
+export async function saveLocalCopy(): Promise<string | null> {
+  if (!host) return null
+  const r = await host.dialog.save({ title: 'Save a local copy', defaultPath: `${getProject().name}.${PROJECT_EXT}`, filters: [{ name: 'ArkaneDAW project', extensions: [PROJECT_EXT] }] })
+  if (r.canceled || !r.filePath) return null
+  const path = r.filePath.endsWith(`.${PROJECT_EXT}`) ? r.filePath : `${r.filePath}.${PROJECT_EXT}`
+  await writeCopy(path)
+  addRecent(path)
+  return path
+}
+
+/** Writes `path` and `<name> audio/` with a copy of every sample. */
+export async function writeCopy(path: string): Promise<void> {
+  await flushVstStates()
+  const project = getProject()
+  const base = host!.path.basename(path).replace(/\.[^.]+$/, '')
+  const audioDir = host!.path.join(host!.path.dirname(path), `${base} audio`)
+  const samples = []
+  for (const { file: _cloud, ...s } of project.samples) {
+    const buf = getBuffer(s.id)
+    const onDisk = !!s.path && host!.fs.existsSync(s.path)
+    if (!onDisk && !buf) {
+      samples.push(s) // still on someone else's computer
+      continue
+    }
+    await host!.fsp.mkdir(audioDir, { recursive: true })
+    const ext = onDisk ? host!.path.extname(s.path!) : '.wav'
+    const to = host!.path.join(audioDir, `${s.name.replace(/[^\w\- ]+/g, '_')}-${s.id}${ext}`)
+    if (!onDisk) await host!.fsp.writeFile(to, Buffer.from(encodeWav(buf!, 24)))
+    else if (s.path !== to) await host!.fsp.copyFile(s.path!, to)
+    samples.push({ ...s, path: to, embedded: false })
+  }
+  const text = `${JSON.stringify({ ...project, samples }, null, 1)}\n`
+  await host!.fsp.writeFile(path, text)
+  if (path === useProject.getState().filePath) {
+    noteSynced(path, text)
+    useProject.getState().markSaved(path)
+  }
 }
 
 export async function saveProject(saveAs = false): Promise<void> {

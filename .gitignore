@@ -10,3 +10,5 @@ native/**/*.so
 .tools
 resources/native
 dist-packs
+/data
+server/data

@@ -44,6 +44,14 @@ MP3/OGG/FLAC export needs `ffmpeg`; the app tells you how to install anything th
 | **VocalTune** | Simple pitch correction: pick a key and scale, set the retune speed. |
 | **Kabee** | Guitar and bass amp with a pedalboard ([elevchyt/kabee](https://github.com/elevchyt/kabee), compiled to WebAssembly). |
 
+## Live Collaboration
+
+Work on one project with others in real time: press **Live Collaboration** in the toolbar, start a session and send the
+invite code. You see each other's pointers and what everyone is working on, and there is a chat. Playback stays your own.
+Every change is saved online as you make it, and samples are shared automatically. The project and its samples are uploaded
+to ArkaneDAW's cloud for this; sessions nobody opens for 30 days are deleted. *FILE › Save a local copy…* keeps a copy on
+your computer. VST and CLAP plugins have to be installed on each computer.
+
 ## Scripting and AI agents
 
 Projects (`.arkane`) are plain JSON, so scripts and coding agents (Claude Code, Codex, …) can write or edit them

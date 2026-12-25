@@ -48,6 +48,8 @@ import { openPatternEditor } from './open'
 import { handleGridDrop } from './drop'
 import { setTimeSelection } from './Ruler'
 import { rightShiftHeld } from '@/shell/rightShift'
+import { cursorSurface } from '@/collab/cursors'
+import { useCollab } from '@/collab/store'
 
 type Drag =
   | { kind: 'move'; before: Clip[]; moving: Clip[]; add: boolean; anchor: Clip; downTick: number; downTrack: number; label: string; preview: Clip[] }
@@ -144,6 +146,23 @@ export function Grid({ offsets }: { offsets: Float64Array }) {
       sliceLine: d?.kind === 'slice' ? sliceLineOf(d, v0, offsetsRef.current) : null,
       onAsset: requestPaint
     })
+    paintOthers(ctx, v0, d && 'preview' in d ? d.preview : p.playlist.clips)
+  }
+  /** Live session: a thin outline in their colour around the clips other people have selected. */
+  const paintOthers = (ctx: CanvasRenderingContext2D, v: View, clips: readonly Clip[]) => {
+    const { others, presence } = useCollab.getState()
+    if (!others.length) return
+    const off = offsetsRef.current
+    for (const who of others) {
+      const ids = new Set(presence[who.id]?.sel)
+      if (!ids.size) continue
+      ctx.strokeStyle = who.color
+      ctx.lineWidth = 1.5
+      for (const c of clips) {
+        if (!ids.has(c.id)) continue
+        ctx.strokeRect(tickToX(v, c.start) + 1, off[c.track] - v.scrollY + 1.5, Math.max(2, c.length * v.ppt - 2), off[c.track + 1] - off[c.track] - 3)
+      }
+    }
   }
   const requestPaint = () => {
     if (!raf.current) raf.current = requestAnimationFrame(paint)
@@ -213,6 +232,26 @@ export function Grid({ offsets }: { offsets: Float64Array }) {
       if (s.globalSnap !== prev.globalSnap) requestPaint()
     })
     const un6 = onLiveTakesChange(() => paintOverlay(playhead.tick))
+    const un7 = useCollab.subscribe((s, prev) => {
+      if (s.others !== prev.others || s.presence !== prev.presence) requestPaint()
+    })
+    // others' pointers: x = ticks, y = track + how far down it
+    const un8 = cursorSurface('playlist', {
+      el: () => wrapRef.current,
+      toDoc: ({ x, y }) => {
+        const v = view()
+        const off = offsetsRef.current
+        const cy = y + v.scrollY
+        const t = trackAtY(off, cy)
+        return { x: xToTick(v, x), y: t + (cy - off[t]) / (off[t + 1] - off[t]) }
+      },
+      toScreen: ({ x, y }) => {
+        const v = view()
+        const off = offsetsRef.current
+        const t = Math.min(off.length - 2, Math.max(0, Math.floor(y)))
+        return { x: tickToX(v, x), y: off[t] + (y - t) * (off[t + 1] - off[t]) - v.scrollY }
+      }
+    })
     return () => {
       ro.disconnect()
       window.removeEventListener('resize', fit)
@@ -222,6 +261,8 @@ export function Grid({ offsets }: { offsets: Float64Array }) {
       un4()
       un5()
       un6()
+      un7()
+      un8()
       cancelAnimationFrame(raf.current)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

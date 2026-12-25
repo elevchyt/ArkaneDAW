@@ -2,6 +2,8 @@ import { useRef } from 'react'
 import { Maximize2, Minimize2, Minus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useUI, type WindowState } from '@/store/ui'
+import { cursorAnchor } from '@/collab/cursors'
+import { WindowMarks } from '@/collab/marks'
 
 const RESIZE_CURSORS: Record<string, string> = { e: 'ew-resize', w: 'ew-resize', s: 'ns-resize', n: 'ns-resize', se: 'nwse-resize', nw: 'nwse-resize', sw: 'nesw-resize', ne: 'nesw-resize' }
 
@@ -106,6 +108,7 @@ export function MdiWindow({ win, bounds, children, titleExtra, menu, resizable =
         focused ? 'border-[#11161a]' : 'border-[#1b2124]'
       )}
       style={style}
+      {...cursorAnchor(`win:${win.id}`)}
       onPointerDownCapture={() => focusWindow(win.id)}
     >
       <div
@@ -119,6 +122,7 @@ export function MdiWindow({ win, bounds, children, titleExtra, menu, resizable =
       >
         {menu}
         <span className="truncate font-medium">{win.title}</span>
+        <WindowMarks id={win.id} />
         <div className="flex min-w-0 flex-1 items-center gap-1">{titleExtra}</div>
         <button className="grid h-[18px] w-[18px] place-items-center rounded-sm hover:bg-white/10" onClick={() => updateWindow(win.id, { minimized: true })} title="Minimize" onMouseEnter={() => setHint('Minimize')}>
           <Minus size={11} />

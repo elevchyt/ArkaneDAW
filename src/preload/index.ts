@@ -4,8 +4,49 @@ import * as fs from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import * as path from 'node:path'
 import * as os from 'node:os'
+import * as http from 'node:http'
+import * as https from 'node:https'
 import type { AppInfo, CheckResult, InstallResult, UpdateInfo, UpdateProgress } from '../main/updater'
 import type { InstalledPack, PackInfo, PackProgress, PackResult, PackSpec } from '../main/packs'
+
+/** One HTTP request outside the page (no CORS), with progress. */
+function transfer(method: 'GET' | 'PUT', url: string, body: Uint8Array | null, max: number, onProgress?: (bytes: number) => void): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const lib = url.startsWith('https:') ? https : http
+    const req = lib.request(url, { method, headers: body ? { 'Content-Length': body.byteLength } : {}, timeout: 30_000 }, (res) => {
+      const parts: Buffer[] = []
+      let size = 0
+      res.on('data', (c: Buffer) => {
+        size += c.length
+        if (size > max) return req.destroy(new Error('The file is too large'))
+        parts.push(c)
+        if (!body) onProgress?.(size)
+      })
+      res.on('error', reject)
+      res.on('end', () => {
+        const status = res.statusCode ?? 0
+        if (status >= 200 && status < 300 && res.complete) resolve(new Uint8Array(Buffer.concat(parts)))
+        else reject(new Error(`${method === 'PUT' ? 'Upload' : 'Download'} failed (${status})`))
+      })
+    })
+    req.on('timeout', () => req.destroy(new Error('The connection timed out')))
+    req.on('error', reject)
+    if (!body) return void req.end()
+    const CHUNK = 256 * 1024
+    let at = 0
+    const write = (): void => {
+      while (at < body.byteLength) {
+        const next = Math.min(body.byteLength, at + CHUNK)
+        const more = req.write(body.subarray(at, next))
+        at = next
+        onProgress?.(at)
+        if (!more) return void req.once('drain', write)
+      }
+      req.end()
+    }
+    write()
+  })
+}
 
 const host = {
   isElectron: true as const,
@@ -53,6 +94,13 @@ const host = {
   /** Absolute path of a File dropped from the OS (File.path was removed from Electron). */
   pathForFile: (f: File) => webUtils.getPathForFile(f),
   paths: () => ipcRenderer.invoke('app:paths') as Promise<Record<string, string>>,
+  /** Live collaboration: audio files to and from the cloud bucket (presigned URLs). */
+  net: {
+    put: async (url: string, data: Uint8Array, onProgress?: (bytes: number) => void): Promise<void> => {
+      await transfer('PUT', url, data, 1 << 20, onProgress)
+    },
+    get: (url: string, max: number, onProgress?: (bytes: number) => void): Promise<Uint8Array> => transfer('GET', url, null, max, onProgress)
+  },
   fs,
   fsp,
   path,

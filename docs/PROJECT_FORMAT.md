@@ -119,6 +119,8 @@ the last insert you use. The rest is filled in.
 { "id": "kick", "name": "Kick", "path": "/abs/path/kick.wav", "duration": 0.4, "sampleRate": 44100, "channels": 2 }
 ```
 
+`file` on a sample only exists in Live Collaboration sessions (the audio's name in the session). Leave it out.
+
 A sampler channel uses `{ "kind": "sampler", "plugin": { "pluginId": "sampler", "params": {}, "data": { "sampleId": "kick" } } }`.
 
 ## Minimal example

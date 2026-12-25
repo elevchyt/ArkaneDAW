@@ -17,6 +17,10 @@ import { PopupMenuHost } from '@/windows/playlist/PopupMenu'
 import { PromptHost } from '@/windows/playlist/Prompt'
 import { startAutosave } from '@/store/autosave'
 import { startFileWatch } from '@/store/filewatch'
+import { startCollab } from '@/collab/session'
+import { CollabDialog } from '@/collab/CollabDialog'
+import { CursorLayer } from '@/collab/cursors'
+import { Chat } from '@/collab/Chat'
 
 export default function App() {
   const browser = useUI((s) => s.browserVisible)
@@ -26,6 +30,7 @@ export default function App() {
   useEffect(() => installMiddleClickReset(), [])
   useEffect(() => startAutosave(), [])
   useEffect(() => startFileWatch(), [])
+  useEffect(() => startCollab(), [])
 
   useEffect(() => {
     // Boot audio right away in Electron; in a browser wait for the first gesture.
@@ -52,6 +57,9 @@ export default function App() {
           <Workspace />
         </div>
       </div>
+      <Chat />
+      <CursorLayer />
+      <CollabDialog />
       <SystemChecks />
       <UnsavedDialog />
       <ConfirmDialog />

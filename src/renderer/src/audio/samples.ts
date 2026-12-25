@@ -44,21 +44,24 @@ export function clipBuffer(raw: AudioBuffer, sampleId: string, params: Record<st
 export function loadSample(sample: Sample): Promise<AudioBuffer | null> {
   const cached = buffers.get(sample.id)
   if (cached) return Promise.resolve(cached)
-  if (loading.has(sample.id)) return loading.get(sample.id)!
+  // no file (yet): in a live session it may still be on its way
+  if (!sample.path || !host) return Promise.resolve(null)
+  const key = `${sample.id}\u0000${sample.path}`
+  if (loading.has(key)) return loading.get(key)!
+  const path = sample.path
   const p = (async () => {
-    if (!sample.path || !host) return null
     try {
-      const file = await host.fsp.readFile(sample.path)
+      const file = await host!.fsp.readFile(path)
       const ab = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer
       const buf = await decode(ab)
       buffers.set(sample.id, buf)
       return buf
     } catch (e) {
-      console.warn('sample load failed', sample.path, e)
+      console.warn('sample load failed', path, e)
       return null
     }
   })()
-  loading.set(sample.id, p)
+  loading.set(key, p)
   return p
 }
 

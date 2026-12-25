@@ -3,6 +3,7 @@ import { ChevronDown, Pencil, Plus, Split, Trash2 } from 'lucide-react'
 import { useProject } from '@/store/project'
 import { useUI } from '@/store/ui'
 import { addPattern, deletePattern, patternChannels, renamePattern, selectPattern, splitPatternByChannel } from '@/store/actions'
+import { PatternMarks } from '@/collab/marks'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
@@ -40,13 +41,17 @@ export function PatternSelector() {
         >
           <span className="h-2.5 w-2.5 shrink-0 rounded-[2px]" style={{ background: pat?.color }} />
           <span className="truncate">{pat?.name}</span>
-          <ChevronDown size={10} className="ml-auto" />
+          <span className="ml-auto" />
+          {pat && <PatternMarks id={pat.id} />}
+          <ChevronDown size={10} className="shrink-0" />
         </DropdownMenuTrigger>
         <DropdownMenuContent className="max-h-[60vh] overflow-auto">
           {patterns.map((p) => (
             <DropdownMenuItem key={p.id} onSelect={() => selectPattern(p.id)}>
               <span className="h-2.5 w-2.5 rounded-[2px]" style={{ background: p.color }} />
               {p.name}
+              <span className="ml-auto" />
+              <PatternMarks id={p.id} />
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />

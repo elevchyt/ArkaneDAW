@@ -6,7 +6,7 @@
 // ~/.vst, ~/.vst3 and ~/.clap (under "yabridge/" subfolders), so they are found and hosted like native ones.
 import { create } from 'zustand'
 import { host } from '../../platform'
-import { formatFromPath, formatPluginId, type PluginFormat } from './ids'
+import { formatFromPath, formatPluginId, parsePluginId, type ExternalPluginRef, type PluginFormat } from './ids'
 import { childProcess, sidecarPath } from './native'
 import { scanFile } from './sidecar'
 
@@ -369,6 +369,25 @@ export function listExternalPlugins(kind?: 'instrument' | 'effect'): ExternalPlu
 export function useExternalPlugins(kind?: 'instrument' | 'effect'): ExternalPluginInfo[] {
   const entries = useVstCatalog((s) => s.entries)
   return entries.filter((e) => e.status === 'ok' && (!kind || e.kind === kind)).map(toInfo)
+}
+
+/**
+ * The file to load for a plugin id. A project made on another computer (or by someone else in a live session) names
+ * that computer's path: use the same plugin from this one's catalogue. Not here at all: the id's own path.
+ */
+export function localPluginRef(id: string): ExternalPluginRef | null {
+  const ref = parsePluginId(id)
+  if (!ref || !host || host.fs.existsSync(ref.path)) return ref
+  const same = useVstCatalog.getState().entries.filter((e) => e.status === 'ok' && e.format === ref.format)
+  const file = (p: string) => p.split(/[\\/]/).filter(Boolean).pop()?.toLowerCase()
+  const e = (ref.uid ? same.find((x) => x.uid === ref.uid) : undefined) ?? same.find((x) => file(x.path) === file(ref.path))
+  return e ? { format: ref.format, path: e.path, uid: ref.uid && ref.uid === e.uid ? ref.uid : e.uid } : ref
+}
+
+/** Is this external plugin installed here (maybe somewhere else than the project says)? */
+export function hasPluginFile(id: string): boolean {
+  const ref = localPluginRef(id)
+  return !ref || !host || host.fs.existsSync(ref.path)
 }
 
 /** Catalogue info for a plugin id (name for window titles etc.), or undefined. */

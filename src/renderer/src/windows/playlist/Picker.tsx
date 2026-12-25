@@ -4,6 +4,7 @@ import { useProject, getProject } from '@/store/project'
 import { useUI } from '@/store/ui'
 import { addPattern } from '@/store/actions'
 import { cn } from '@/lib/utils'
+import { PatternMarks } from '@/collab/marks'
 import { currentSource, createAutomationClip, selectSource, sourceColor } from './actions'
 import { usePlaylist, getPl, type ClipSource } from './state'
 import { CLIPSRC_MIME } from './drop'
@@ -53,7 +54,8 @@ export function Picker() {
           boxShadow: 'inset 0 1px 0 rgba(255,255,255,.08), inset 0 -1px 0 rgba(0,0,0,.3)'
         }}
       >
-        <span className="truncate">{name}</span>
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        {src.kind === 'pattern' && <PatternMarks id={src.ref} />}
       </div>
     )
   }

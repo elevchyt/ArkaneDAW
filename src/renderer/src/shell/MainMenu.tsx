@@ -23,6 +23,7 @@ import {
   MenubarCheckboxItem,
   MenubarLabel
 } from '@/components/ui/menubar'
+import { useCollab } from '@/collab/store'
 import { commands } from './commands'
 import { checkForUpdatesNow } from '@/system/update'
 import { version } from '../../../../package.json'
@@ -47,6 +48,7 @@ export function MainMenu() {
   const undoTo = useProject((s) => s.undoTo)
   const instruments = useAllPlugins('instrument')
   const recent = recentFiles()
+  const inLive = useCollab((s) => s.status === 'live' || s.status === 'reconnecting')
   const autosave = useAutosave((s) => s.last)
 
   return (
@@ -76,6 +78,7 @@ export function MainMenu() {
           <Item label="Save" shortcut="Ctrl+S" onSelect={commands.save} />
           <Item label="Save as..." shortcut="Ctrl+Shift+S" onSelect={commands.saveAs} />
           <Item label="Save new version" shortcut="Ctrl+N" onSelect={commands.saveNewVersion} />
+          {inLive && <Item label="Save a local copy..." onSelect={commands.saveLocalCopy} />}
           <MenubarSeparator />
           <MenubarSub>
             <MenubarSubTrigger>Import</MenubarSubTrigger>

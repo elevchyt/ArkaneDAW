@@ -3,7 +3,7 @@ import { useUI } from '@/store/ui'
 import { useProject } from '@/store/project'
 import { useTransport } from '@/store/transport'
 import { transport } from '@/audio/transport'
-import { openProject, saveProject, saveNewVersion, newProject, openProjectFrom } from '@/store/io'
+import { openProject, saveProject, saveLocalCopy, saveNewVersion, newProject, openProjectFrom } from '@/store/io'
 import { openPianoRoll } from '@/windows/pianoroll/open'
 import { togglePluginPicker } from './PluginPicker'
 import { nextEmptyPattern, addPattern, clonePattern, deletePattern, currentPatternId } from '@/store/actions'
@@ -13,6 +13,20 @@ import { defaultTemplate } from '@/store/templates'
 import { confirmUnsaved } from '@/system/UnsavedDialog'
 import { recoverAutosave } from '@/store/autosave'
 import { importMidiDialog } from '@/midi/import'
+import { useCollab } from '@/collab/store'
+
+/** FILE > Save a local copy (live session only). */
+async function localCopy(): Promise<void> {
+  const hint = useUI.getState().setHint
+  try {
+    const files = Object.values(useCollab.getState().files)
+    const away = files.filter((f) => f.s !== 'ready' && f.s !== 'up').length
+    const path = await saveLocalCopy()
+    if (path) hint(`Local copy saved: ${path}${away ? ` (${away} audio ${away === 1 ? 'file has' : 'files have'} not arrived yet, save again later to include ${away === 1 ? 'it' : 'them'})` : ''}`)
+  } catch (e) {
+    hint(`The copy could not be saved: ${(e as Error).message}`)
+  }
+}
 
 /** Run `fn` once unsaved changes are saved or discarded (no prompt when the project is clean). */
 const guarded = (action: string, fn: () => void) => () => void confirmUnsaved(action).then((ok) => ok && fn())
@@ -26,6 +40,8 @@ export const commands = {
   save: () => void saveProject(false),
   saveAs: () => void saveProject(true),
   saveNewVersion: () => void saveNewVersion(),
+  saveLocalCopy: () => void localCopy(),
+  collaborate: () => useCollab.setState({ dialog: true }),
   importMidi: () => void importMidiDialog(),
   exportWav: () => openExportWizard('wav'),
   exportAs: (format: ExportFormat) => openExportWizard(format),

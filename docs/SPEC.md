@@ -191,3 +191,24 @@ Packs: `concerto` (Concerto, ~195 MB, from `resources/concerto/`) and `studiodru
   (HTTP 404) → "Pack not published yet".
 * **Packaging**: `resources/concerto/**` and `resources/drumkits/**` must be excluded from packaged builds — see
   `build/package-excludes.json` (feed it to the packager's exclude list once one is configured).
+
+## 9. Live Collaboration
+Several people edit one project in real time. Code: `renderer/src/collab/`, server: `server/` (see `server/README.md`).
+
+* **Edits**: everything goes through `useProject.edit()` as before. In a session (`shared`), each change of the project is
+  turned into **ops** by comparing before/after (`ops.ts`: `set/unset/ins/del/mov`). Paths address things by **id**, never by
+  index, so ops of different people don't disturb each other. New project fields sync by themselves; a new **array of
+  objects with ids** must be added to `listKind()`, otherwise it is synced as one value (last writer wins as a whole).
+* **Order**: the server numbers the ops, saves them, sends them to the others and confirms them. `SyncDoc` (`sync.ts`) keeps
+  the confirmed project + own unconfirmed ops and shows the second applied on top of the first: own edits appear at once,
+  and everyone ends up with the same project. Same property at the same time: the later one wins. Edited and deleted: deleted.
+* **Undo** takes back only your own edits. **Connection lost**: keep working, the edits are sent on reconnecting.
+* **Local only**: playback, windows, zoom, selection, `samples[].path/embedded`, `mixer[].armed/inputDevice`.
+* **Audio** (`files.ts`): content-addressed (`samples[].file` = SHA-256 + extension), uploaded to the bucket with a signed link,
+  downloaded in the background to `<userData>/collab-audio/`. Browser folder *Session samples*.
+* **Presence**: pointer, pattern, channels, mixer track, selection. Never saved. Pointers are sent in **document units**
+  (tick/track, tick/key: `cursorSurface`) or relative to a named element (`cursorAnchor`), so they point at the same thing at
+  another zoom or window layout. A new window that shows a timeline should register a surface.
+* **External plugins** must be installed on every computer; `localPluginRef()` finds the same plugin at another path.
+* **Local copy** (*FILE › Save a local copy…*, only in a session): a normal project with its audio next to it, not linked to the
+  session.

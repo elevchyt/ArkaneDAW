@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Plus, Ruler } from 'lucide-react'
+import { cursorAnchor } from '@/collab/cursors'
+import { ChannelMark } from '@/collab/marks'
 import { MdiWindow } from '@/shell/MdiWindow'
 import { useProject } from '@/store/project'
 import { useUI } from '@/store/ui'
@@ -263,7 +265,8 @@ function ChannelRow({ ch, notes, steps, stepsPerBeat, selected, patternId, onSel
   return (
     <div
       data-chrow
-      className={cn('flex w-max items-center gap-1 px-1.5 [&>*]:shrink-0', midiOver && 'bg-fl-orange/20 outline outline-1 -outline-offset-1 outline-fl-orange')}
+      {...cursorAnchor(`ch:${ch.id}`, true)}
+      className={cn('relative flex w-max items-center gap-1 px-1.5 [&>*]:shrink-0', midiOver && 'bg-fl-orange/20 outline outline-1 -outline-offset-1 outline-fl-orange')}
       style={{ height: ROW_H }}
       onDragOver={(e) => {
         if (!dragHasFiles(e)) return
@@ -281,6 +284,7 @@ function ChannelRow({ ch, notes, steps, stepsPerBeat, selected, patternId, onSel
         handleChannelDrop(e, ch.id, patternId)
       }}
     >
+      <ChannelMark id={ch.id} />
       <Led
         on={!ch.muted}
         onClick={() => updateChannel(ch.id, { muted: !ch.muted }, 'Mute channel')}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useUI } from '@/store/ui'
 import { windowComponents } from '@/windows/registry'
+import { cursorAnchor } from '@/collab/cursors'
 
 /** The MDI desktop where FL's windows float. */
 export function Workspace() {
@@ -21,7 +22,7 @@ export function Workspace() {
   return (
     // `isolate`: the workspace is its own stacking context, so however high window z-indexes go they stay
     // below portaled menus, popovers and dialogs.
-    <div ref={ref} className="relative isolate min-w-0 flex-1 overflow-hidden bg-fl-app" style={{ backgroundImage: 'radial-gradient(circle at 50% 40%, #2e373c 0%, #22292c 80%)' }}>
+    <div ref={ref} {...cursorAnchor('desk')} className="relative isolate min-w-0 flex-1 overflow-hidden bg-fl-app" style={{ backgroundImage: 'radial-gradient(circle at 50% 40%, #2e373c 0%, #22292c 80%)' }}>
       {list.map((w) => {
         const C = windowComponents[w.kind]
         return C ? <C key={w.id} win={w} bounds={bounds} /> : null

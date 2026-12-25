@@ -197,6 +197,8 @@ export interface Sample {
   channels: number
   /** Embedded in project folder (recordings) */
   embedded: boolean
+  /** Live collaboration: the uploaded file (named by its SHA-256), so the others can download it. */
+  file?: { hash: string; ext: string; size: number }
 }
 
 export interface Project {

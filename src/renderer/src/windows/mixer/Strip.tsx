@@ -3,6 +3,8 @@
 // record arm and the send switch (+ send level knob when the selected track routes here).
 import { memo, useState } from 'react'
 import { ArrowLeftRight, Clock } from 'lucide-react'
+import { cursorAnchor } from '@/collab/cursors'
+import { MixerMark } from '@/collab/marks'
 import { cn } from '@/lib/utils'
 import { Led } from '@/components/controls'
 import {
@@ -132,6 +134,7 @@ export const Strip = memo(function Strip({ index, width, nameH, faderH, soloMute
     <div
       className={cn('relative flex h-full flex-col items-stretch border-r border-[#232b2f] pb-[2px]', dropHover && 'outline outline-1 -outline-offset-1 outline-fl-orange')}
       style={{ width, background: bg }}
+      {...cursorAnchor(`mx:${index}`)}
       onPointerDownCapture={onPointerDownCapture}
       onMouseEnter={hoverHint}
       onWheel={(e) => {
@@ -157,6 +160,7 @@ export const Strip = memo(function Strip({ index, width, nameH, faderH, soloMute
         if (addEffectAndOpen(index, id) < 0) hint(`${label}: no free effect slot`)
       }}
     >
+      <MixerMark index={index} />
       {/* track number */}
       <div
         className={cn('flex h-[14px] shrink-0 items-center justify-center text-[9px] font-semibold leading-none', selected ? 'bg-[#6f8792] text-white' : 'bg-[#2b3337] text-[#9aa7ad]')}

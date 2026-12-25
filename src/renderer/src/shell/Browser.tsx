@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { trackOneShot } from '@/audio/oneshots'
-import { ChevronRight, ChevronsDownUp, File, Folder, FolderOpen, Music, Plug, Puzzle, Waves, Box } from 'lucide-react'
+import { ChevronRight, ChevronsDownUp, Cloud, CloudAlert, CloudDownload, CloudUpload, File, Folder, FolderOpen, Music, Plug, Puzzle, Waves, Box } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { host } from '@/platform'
 import { useUI } from '@/store/ui'
@@ -12,10 +12,15 @@ import { guardPack } from '@/packs/guard'
 import { PackBadge } from '@/packs/PackBadge'
 import { usePacks } from '@/packs/store'
 import { initAudio } from '@/audio/transport'
-import { decode } from '@/audio/samples'
+import { decode, getBuffer, importSampleFile, registerBuffer } from '@/audio/samples'
+import { cursorAnchor } from '@/collab/cursors'
+import { retryFile } from '@/collab/files'
+import { useCollab } from '@/collab/store'
+import { CLIPSRC_MIME } from '@/windows/playlist/drop'
+import type { Sample } from '@/store/types'
 import { useVstCatalog } from '@/audio/vst'
 import { openChannelPlugin } from '@/windows/plugin/open'
-import { AUDIO_EXT } from '@/windows/channelrack/drop'
+import { AUDIO_EXT, droppedPaths } from '@/windows/channelrack/drop'
 import { MIDI_EXT } from '@/midi/convert'
 import { openMenu, type MenuItem } from '@/windows/playlist/PopupMenu'
 import { confirmAction } from '@/system/ConfirmDialog'
@@ -90,10 +95,13 @@ const fsChanged = () => useTree.setState((s) => ({ fsVersion: s.fsVersion + 1 })
 let previewSrc: AudioBufferSourceNode | null = null
 async function preview(path: string): Promise<void> {
   if (!host) return
+  await initAudio()
+  const file = await host.fsp.readFile(path)
+  await play(await decode(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer))
+}
+async function play(buf: AudioBuffer): Promise<void> {
   const engine = await initAudio()
   previewSrc?.stop()
-  const file = await host.fsp.readFile(path)
-  const buf = await decode(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer)
   const src = engine.ctx.createBufferSource()
   src.buffer = buf
   src.connect(engine.masterOut)
@@ -501,11 +509,92 @@ function CurrentProject() {
   )
 }
 
+// ── session samples (live collaboration) ──────────────────────────────────────
+/** Every audio file of the live session. Files other people added arrive in the background. */
+function SessionSamples() {
+  const samples = useProject((s) => s.project.samples)
+  const files = useCollab((s) => s.files)
+  if (!samples.length) return <div className="px-6 py-1 text-[10px] leading-[1.4] text-fl-dim">No audio yet. Drop files here to share them.</div>
+  return (
+    <>
+      {samples.map((s) => (
+        <SessionSample key={s.id} sample={s} file={files[s.id]} />
+      ))}
+    </>
+  )
+}
+
+function SessionSample({ sample: s, file }: { sample: Sample; file?: { s: string; progress?: number; message?: string } }) {
+  const key = childKey('session', s.id)
+  const state = file?.s ?? 'waiting'
+  const pct = Math.round((file?.progress ?? 0) * 100)
+  const [Icon, color, tip] =
+    state === 'ready'
+      ? [Cloud, '#8fe34a', 'Shared with everyone']
+      : state === 'up'
+        ? [CloudUpload, 'var(--fl-orange)', `Uploading ${pct}%`]
+        : state === 'down'
+          ? [CloudDownload, '#8fd0e3', `Downloading ${pct}%`]
+          : state === 'error'
+            ? [CloudAlert, '#ff7b72', `${file?.message ?? 'The transfer failed'} (click to try again)`]
+            : [CloudDownload, '#7f8d94', 'Waiting for the person who added it to upload it']
+  const here = state === 'ready' || state === 'up'
+  return (
+    <Row
+      depth={1}
+      icon={<Waves size={12} className={cn('shrink-0 text-[#8fd0e3]', !here && 'opacity-40')} />}
+      label={s.name}
+      onClick={() => {
+        if (state === 'error') return retryFile(s.id)
+        const buf = getBuffer(s.id)
+        if (buf) void play(buf)
+        else if (here && s.path) void preview(s.path)
+      }}
+      draggable={here}
+      onDragStart={(e) => {
+        // same sample in the playlist (no second copy); its file for the channel rack and samplers
+        e.dataTransfer.setData(CLIPSRC_MIME, JSON.stringify({ kind: 'audio', ref: s.id }))
+        if (s.path) e.dataTransfer.setData('application/x-arkane-paths', JSON.stringify([s.path]))
+        e.dataTransfer.effectAllowed = 'copy'
+      }}
+      menu={{
+        reveal: s.path,
+        rename: () => startRename(key),
+        remove: () =>
+          void confirmDelete('sample', s.name, 'Its audio clips and the channels playing it are removed from the project for everyone. You can undo this with Ctrl+Z.').then((ok) => ok && deleteSample(s.id))
+      }}
+      renameKey={key}
+      onRename={(v) => editProject('Rename sample', (d) => void (d.samples.find((x) => x.id === s.id)!.name = v))}
+      badge={
+        <span className="ml-auto flex shrink-0 items-center gap-1 pl-1 text-[9px] text-fl-dim" title={tip} data-file-state={state}>
+          {(state === 'up' || state === 'down') && `${pct}%`}
+          <Icon size={11} style={{ color }} />
+        </span>
+      }
+    />
+  )
+}
+
+/** Audio dropped on the folder joins the project's samples, without a clip. */
+async function dropSamples(e: React.DragEvent): Promise<void> {
+  e.preventDefault()
+  const paths = droppedPaths(e).filter((p) => AUDIO_EXT.test(p))
+  const files = host ? [] : Array.from(e.dataTransfer.files).filter((f) => AUDIO_EXT.test(f.name))
+  await initAudio()
+  for (const p of paths) await importSampleFile(p)
+  for (const f of files) registerBuffer(f.name.replace(/\.[^.]+$/, ''), await decode(await f.arrayBuffer()))
+}
+
 /** FL-style left browser: current project, plugin database, packs and user folders. */
 export function Browser() {
   const width = useUI((s) => s.browserWidth)
   const [roots, setRoots] = useRoots()
   const open = useTree((s) => s.open)
+  const live = useCollab((s) => s.status === 'live' || s.status === 'reconnecting')
+  // starting or joining a session shows its samples
+  useEffect(() => {
+    if (live && !useTree.getState().open.has('session')) toggleFolder('session')
+  }, [live])
   const resize = (e: React.PointerEvent) => {
     const sx = e.clientX
     const sw = width
@@ -524,7 +613,7 @@ export function Browser() {
     setRoots([...roots, { name: host.path.basename(r.filePaths[0]), path: r.filePaths[0] }])
   }
   return (
-    <div className="relative flex shrink-0 flex-col border-r border-[#14191b] bg-[#2b3337]" style={{ width }}>
+    <div className="relative flex shrink-0 flex-col border-r border-[#14191b] bg-[#2b3337]" style={{ width }} {...cursorAnchor('browser', true)}>
       <div className="flex h-[22px] shrink-0 items-center gap-2 bg-fl-title px-2 text-[11px] text-[#d4dadd]">
         <span className="flex-1 truncate">Browser - All</span>
         <button className="grid h-4 w-4 place-items-center text-fl-dim hover:text-white" onClick={collapseAll} title="Collapse all folders" onMouseEnter={() => useUI.getState().setHint('Collapse all folders')}>
@@ -535,6 +624,12 @@ export function Browser() {
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto py-1">
+        {live && (
+          <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => void dropSamples(e)}>
+            <Row depth={0} open={open.has('session')} icon={<Cloud size={12} className="shrink-0 text-[#8fe34a]" />} label="Session samples" onClick={() => toggleFolder('session')} />
+            {open.has('session') && <SessionSamples />}
+          </div>
+        )}
         <Row depth={0} open={open.has('project')} icon={<Box size={12} className="shrink-0 text-fl-orange" />} label="Current project" onClick={() => toggleFolder('project')} />
         {open.has('project') && <CurrentProject />}
         <Row depth={0} open={open.has('plugins')} icon={<Plug size={12} className="shrink-0 text-fl-green" />} label="Plugin database" onClick={() => toggleFolder('plugins')} />

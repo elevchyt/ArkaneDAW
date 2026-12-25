@@ -1,6 +1,28 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "arkane-web", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:web"], "port": 5180 }
+    {
+      "name": "arkane-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:web"
+      ],
+      "port": 5180
+    },
+    {
+      "name": "arkane-site",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "site",
+        "run",
+        "dev",
+        "--",
+        "-p",
+        "3010"
+      ],
+      "port": 3010
+    }
   ]
 }

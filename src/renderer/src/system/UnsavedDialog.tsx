@@ -5,6 +5,9 @@ import { create } from 'zustand'
 import { host } from '@/platform'
 import { useProject } from '@/store/project'
 import { saveProject } from '@/store/io'
+import { inSession, useCollab } from '@/collab/store'
+import { showCode } from '@/collab/protocol'
+import { confirmAction } from './ConfirmDialog'
 import { DlgButton, FlDialog } from './FlDialog'
 
 interface Prompt {
@@ -16,10 +19,20 @@ interface Prompt {
 const usePrompt = create<{ prompt: Prompt | null; saving: boolean }>(() => ({ prompt: null, saving: false }))
 
 /** Ask about unsaved changes (no-op when the project is clean). Save → saves first (Save as… if untitled). */
-export function confirmUnsaved(action: string): Promise<boolean> {
-  if (!useProject.getState().dirty) return Promise.resolve(true)
+export async function confirmUnsaved(action: string): Promise<boolean> {
+  // another project can't be opened inside a live session: loading it leaves the session
+  if (inSession() && action !== 'closing') {
+    const ok = await confirmAction({
+      title: 'Leave the live session?',
+      message: `You will leave the live session before ${action}.`,
+      detail: 'It goes on for the others, and you can come back with the same code.',
+      confirmLabel: 'Leave'
+    })
+    if (!ok) return false
+  }
+  if (!useProject.getState().dirty) return true
   const pending = usePrompt.getState().prompt
-  if (pending) return Promise.resolve(false) // already asking
+  if (pending) return false // already asking
   return new Promise((resolve) => usePrompt.setState({ prompt: { action, resolve } }))
 }
 
@@ -46,6 +59,7 @@ export function UnsavedDialog() {
   const prompt = usePrompt((s) => s.prompt)
   const saving = usePrompt((s) => s.saving)
   const name = useProject((s) => s.project.name)
+  const code = useCollab((s) => s.code)
 
   useEffect(() => {
     if (host) {
@@ -84,7 +98,7 @@ export function UnsavedDialog() {
     >
       <div className="px-1 py-2 leading-[1.5]">
         Save changes to <b className="text-white">{name}</b> before {prompt?.action ?? 'continuing'}?
-        <div className="mt-1 text-[10px] text-fl-dim">Unsaved changes will be lost if you don&apos;t save them.</div>
+        <div className="mt-1 text-[10px] text-fl-dim">{code ? `Everything is already saved in the live session (${showCode(code)}). Save to keep a copy on this computer too.` : "Unsaved changes will be lost if you don't save them."}</div>
       </div>
     </FlDialog>
   )
